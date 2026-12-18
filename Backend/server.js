@@ -20,6 +20,12 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: "5mb" }));
 
+// Serve frontend and client script for single-service deployment (e.g., Render)
+app.use(express.static(path.join(__dirname, "..", "frontend")));
+app.get("/Backend/app.js", (req, res) => {
+    res.sendFile(path.join(__dirname, "app.js"));
+});
+
 // MongoDB connection
 async function connectDB() {
     try {
@@ -73,9 +79,14 @@ const reportSchema = new mongoose.Schema({
 
 const Report = mongoose.model("Report", reportSchema);
 
-// Test route
-app.get("/", (req, res) => {
+// Health check route
+app.get("/api/health", (req, res) => {
     res.send("SafeGuard Backend is Working!");
+});
+
+// Serve main app on root
+app.get("/", (req, res) => {
+    res.sendFile(path.join(__dirname, "..", "frontend", "index.html"));
 });
 
 // Save safety report

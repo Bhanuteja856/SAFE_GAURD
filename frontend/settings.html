@@ -124,7 +124,9 @@
     $('#deleteAccountBtn').onclick = () => $('#deleteSheet').classList.remove('hidden');
     $('#cancelDeleteBtn').onclick = () => $('#deleteSheet').classList.add('hidden');
     $('#confirmDeleteBtn').onclick = async () => {
-      const apiBase = `http://${window.location.hostname || '127.0.0.1'}:5000/api`;
+      const apiBase = (window.location.protocol === 'file:' || window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') && window.location.port !== '5000'
+        ? `http://${window.location.hostname || '127.0.0.1'}:5000/api`
+        : `${window.location.origin}/api`;
       try {
         const raw = localStorage.getItem('safeguard_profile_v1');
         const p = raw ? JSON.parse(raw) : null;

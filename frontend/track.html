@@ -68,7 +68,9 @@
   <script>
     const $ = (s, r = document) => r.querySelector(s);
     const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const API_BASE = `http://${window.location.hostname || '127.0.0.1'}:5000/api`;
+    const API_BASE = (window.location.protocol === 'file:' || window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') && window.location.port !== '5000'
+      ? `http://${window.location.hostname || '127.0.0.1'}:5000/api`
+      : `${window.location.origin}/api`;
 
     try {
       const savedTheme = localStorage.getItem('safeguard_theme');

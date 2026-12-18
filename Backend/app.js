@@ -60,7 +60,9 @@ const tiles = () => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png'
 /* ---------- theme / settings / tabs ---------- */
 const PROFILE_KEY = 'safeguard_profile_v1';
 const THEME_KEY = 'safeguard_theme';
-const API_BASE = `http://${window.location.hostname || '127.0.0.1'}:5000/api`;
+const API_BASE = (window.location.protocol === 'file:' || window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') && window.location.port !== '5000'
+  ? `http://${window.location.hostname || '127.0.0.1'}:5000/api`
+  : `${window.location.origin}/api`;
 
 function loadSharedProfile() {
   try {
