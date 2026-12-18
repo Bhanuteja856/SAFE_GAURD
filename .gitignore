@@ -1,0 +1,13 @@
+# Secrets (NEVER commit your MongoDB URI)
+.env
+Backend/.env
+
+# Dependencies
+node_modules/
+Backend/node_modules/
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+*.log

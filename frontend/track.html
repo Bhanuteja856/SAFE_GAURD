@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Live Journey Tracker — SafeGuard</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <div class="app track-app">
+    <header class="top profile-top">
+      <a href="index.html" class="icon back-link" id="trackBackBtn" aria-label="Back to SafeGuard" title="Back">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M19 12H5" />
+          <path d="M12 19l-7-7 7-7" />
+        </svg>
+      </a>
+      <h1 class="profile-title">Live Tracker</h1>
+      <span id="trackBadge" class="track-badge active">Live</span>
+    </header>
+
+    <main class="track-main">
+      <div id="trackAlertBanner" class="track-alert-banner hidden"></div>
+
+      <div id="trackMap" class="map track-map"></div>
+
+      <section class="pcard track-card">
+        <div class="between">
+          <strong id="trackUserTitle">Loading journey…</strong>
+          <span id="trackUpdated" class="hint"></span>
+        </div>
+        <div id="trackRouteTxt" class="hint"></div>
+        <div class="track-stats">
+          <div class="track-stat">
+            <span class="t-stat-label">To destination</span>
+            <strong id="trackDist">—</strong>
+          </div>
+          <div class="track-stat">
+            <span class="t-stat-label">Off route</span>
+            <strong id="trackDev">—</strong>
+          </div>
+          <div class="track-stat">
+            <span class="t-stat-label">Last check-in</span>
+            <strong id="trackCheckin">—</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="pcard track-card">
+        <h3 class="track-subhead">Live Journey Timeline &amp; Alerts</h3>
+        <div id="trackAlerts" class="track-alerts">
+          <p class="hint">Waiting for journey updates…</p>
+        </div>
+      </section>
+
+      <div class="row2 track-actions">
+        <a class="qbtn call" href="tel:112">📞 Call 112</a>
+        <a class="qbtn" href="tel:100">🚓 Police 100</a>
+      </div>
+    </main>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const $ = (s, r = document) => r.querySelector(s);
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const API_BASE = `http://${window.location.hostname || '127.0.0.1'}:5000/api`;
+
+    try {
+      const savedTheme = localStorage.getItem('safeguard_theme');
+      if (savedTheme === 'light' || savedTheme === 'dark') document.documentElement.dataset.theme = savedTheme;
+    } catch { }
+
+    const params = new URLSearchParams(window.location.search);
+    const journeyId = params.get('id');
+
+    const map = L.map('trackMap', { zoomControl: false, preferCanvas: true }).setView([22.5937, 78.9629], 5);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+    L.control.zoom({ position: 'topright' }).addTo(map);
+
+    let routeLine = null, pathLine = null, startMarker = null, endMarker = null, userMarker = null, fittedOnce = false, pollTimer = null;
+
+    const emoji = (e, size = 26) => L.divIcon({ className: '', html: `<div class="emj">${e}</div>`, iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
+    const fmtM = m => (m === undefined || m === null) ? '—' : m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`;
+    const fmtTime = iso => {
+      if (!iso) return '—';
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime()) ? '—' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    };
+
+    let lastTrackPos = null, lastTrackHeading = 0;
+    const calcBearing = (a, b) => {
+      const r = Math.PI / 180;
+      const y = Math.sin((b[1] - a[1]) * r) * Math.cos(b[0] * r);
+      const x = Math.cos(a[0] * r) * Math.sin(b[0] * r) - Math.sin(a[0] * r) * Math.cos(b[0] * r) * Math.cos((b[1] - a[1]) * r);
+      return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+    };
+    const makeArrow = (deg, color) => L.divIcon({
+      className: '',
+      html: `<div class="user-arrow" style="transform:rotate(${Math.round(deg)}deg)"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M18 3L30 30L18 24L6 30Z" fill="${color}" stroke="#ffffff" stroke-width="2.6" stroke-linejoin="round"/></svg></div>`,
+      iconSize: [34, 34],
+      iconAnchor: [17, 17]
+    });
+
+    const STATUS_LABEL = { active: 'Live', alert: 'ALERT', arrived: 'Arrived', stopped: 'Ended' };
+    const ALERT_ICON = { deviation: '⚠️', missed_checkin: '⏰', sos: '🚨', arrived: '✅', checkin: '💚', info: '🧭' };
+
+    function renderJourney(j) {
+      const badge = $('#trackBadge');
+      badge.textContent = STATUS_LABEL[j.status] || j.status;
+      badge.className = `track-badge ${j.status}`;
+
+      $('#trackUserTitle').textContent = `${j.user_name || 'SafeGuard User'} · ${j.route_name || 'Safe'} Route`;
+      $('#trackUpdated').textContent = `Updated ${fmtTime(j.updatedAt || new Date().toISOString())}`;
+      $('#trackRouteTxt').textContent = `${j.from?.name || 'Start'} → ${j.to?.name || 'Destination'}`;
+      $('#trackDist').textContent = fmtM(j.distance_to_dest_m);
+      $('#trackDev').textContent = fmtM(j.deviation_m);
+      $('#trackDev').style.color = (j.deviation_m > 200) ? 'var(--danger)' : '';
+      $('#trackCheckin').textContent = fmtTime(j.last_checkin_at);
+
+      const banner = $('#trackAlertBanner');
+      if (j.status === 'arrived') {
+        banner.className = 'track-alert-banner ok';
+        banner.textContent = `✅ ${j.user_name} arrived safely within 50 m of ${j.to?.name || 'destination'}!`;
+      } else if (j.status === 'alert') {
+        const latestAlert = [...(j.alerts || [])].reverse().find(a => ['sos', 'missed_checkin', 'deviation'].includes(a.type));
+        banner.className = 'track-alert-banner danger';
+        banner.textContent = `${ALERT_ICON[latestAlert?.type] || '🚨'} ${latestAlert?.message || 'Safety alert triggered — check on user immediately!'}`;
+      } else if (j.status === 'stopped') {
+        banner.className = 'track-alert-banner info';
+        banner.textContent = `Journey ended by ${j.user_name}.`;
+      } else {
+        banner.className = 'track-alert-banner hidden';
+      }
+
+      const routeCoords = (j.route_pts || []).map(p => [p.latitude, p.longitude]);
+      if (routeCoords.length && !routeLine) {
+        routeLine = L.polyline(routeCoords, { color: '#16a34a', weight: 5, opacity: 0.7, dashArray: '8 6' }).addTo(map);
+      }
+      const pathCoords = (j.path || []).map(p => [p.latitude, p.longitude]);
+      if (pathCoords.length) {
+        if (!pathLine) pathLine = L.polyline(pathCoords, { color: '#3b82f6', weight: 5, opacity: 0.95 }).addTo(map);
+        else pathLine.setLatLngs(pathCoords);
+      }
+
+      if (j.from && !startMarker) startMarker = L.marker([j.from.latitude, j.from.longitude], { icon: emoji('🟢', 18) }).addTo(map);
+      if (j.to && !endMarker) endMarker = L.marker([j.to.latitude, j.to.longitude], { icon: emoji('📍', 26) }).addTo(map);
+
+      if (j.current_pos) {
+        const pos = [j.current_pos.latitude, j.current_pos.longitude];
+        if (lastTrackPos && (Math.abs(lastTrackPos[0] - pos[0]) > 0.00002 || Math.abs(lastTrackPos[1] - pos[1]) > 0.00002)) {
+          lastTrackHeading = calcBearing(lastTrackPos, pos);
+        }
+        lastTrackPos = pos;
+        const arrowColor = j.status === 'alert' ? '#e11d48' : j.status === 'arrived' ? '#16a34a' : '#3b82f6';
+        if (!userMarker) {
+          userMarker = L.marker(pos, { icon: makeArrow(lastTrackHeading, arrowColor), zIndexOffset: 1000, interactive: false }).addTo(map);
+        } else {
+          userMarker.setLatLng(pos).setIcon(makeArrow(lastTrackHeading, arrowColor));
+        }
+        if (!fittedOnce) {
+          if (routeLine) map.fitBounds(routeLine.getBounds(), { padding: [30, 30] });
+          else map.setView(pos, 15);
+          fittedOnce = true;
+        }
+      }
+
+      const alerts = [...(j.alerts || [])].reverse();
+      $('#trackAlerts').innerHTML = alerts.length
+        ? alerts.map(a => `
+            <div class="track-alert-item ${esc(a.type)}">
+              <span>${ALERT_ICON[a.type] || '•'}</span>
+              <div>
+                <div class="track-alert-msg">${esc(a.message)}</div>
+                <div class="hint">${fmtTime(a.createdAt)}${a.distance_m !== undefined ? ` · ${fmtM(a.distance_m)}` : ''}</div>
+              </div>
+            </div>
+          `).join('')
+        : '<p class="hint">No events yet.</p>';
+
+      if (j.status === 'arrived' || j.status === 'stopped') {
+        clearInterval(pollTimer);
+      }
+    }
+
+    async function loadJourney() {
+      try {
+        const url = journeyId ? `${API_BASE}/journeys/${journeyId}` : `${API_BASE}/journeys`;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('Journey not found');
+        const data = await res.json();
+        const j = Array.isArray(data) ? data[0] : data;
+        if (!j) {
+          $('#trackUserTitle').textContent = 'No live journey found';
+          $('#trackRouteTxt').textContent = 'Start a journey in Safe Routes to track live location here.';
+          return;
+        }
+        renderJourney(j);
+      } catch {
+        $('#trackUserTitle').textContent = 'Waiting for backend…';
+        $('#trackRouteTxt').textContent = 'Make sure SafeGuard backend is running (npm start in Backend).';
+      }
+    }
+
+    loadJourney();
+    pollTimer = setInterval(loadJourney, 3000);
+
+    $('#trackBackBtn').onclick = e => {
+      if (window.opener && !window.opener.closed) {
+        e.preventDefault();
+        window.close();
+      } else if (document.referrer && document.referrer.includes('index.html')) {
+        e.preventDefault();
+        history.back();
+      }
+    };
+  </script>
+</body>
+
+</html>

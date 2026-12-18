@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Settings — SafeGuard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <div class="app settings-app">
+    <header class="top profile-top">
+      <a href="index.html" class="icon back-link" aria-label="Back to SafeGuard" title="Back">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M19 12H5" />
+          <path d="M12 19l-7-7 7-7" />
+        </svg>
+      </a>
+      <h1 class="profile-title">Settings</h1>
+    </header>
+
+    <main class="settings-main">
+      <section class="pcard s-card" aria-label="Appearance and accessibility settings">
+        <label class="s-row">
+          <span class="s-text">
+            <span class="s-title">Dark mode</span>
+            <span class="s-sub">Switch between dark and light appearance</span>
+          </span>
+          <span class="switch">
+            <input type="checkbox" id="setTheme" checked>
+            <span></span>
+          </span>
+        </label>
+
+        <label class="s-row">
+          <span class="s-text">
+            <span class="s-title">Battery saver</span>
+            <span class="s-sub">Disable animations to conserve power</span>
+          </span>
+          <span class="switch">
+            <input type="checkbox" id="setSaver">
+            <span></span>
+          </span>
+        </label>
+
+        <label class="s-row">
+          <span class="s-text">
+            <span class="s-title">High contrast</span>
+            <span class="s-sub">Boost border and button visibility</span>
+          </span>
+          <span class="switch">
+            <input type="checkbox" id="setHC">
+            <span></span>
+          </span>
+        </label>
+      </section>
+
+      <button id="deleteAccountBtn" type="button" class="s-delete-btn">Delete account</button>
+    </main>
+  </div>
+
+  <div id="deleteSheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="delTitle">
+    <div class="sheet-body">
+      <h3 id="delTitle">Delete account?</h3>
+      <p class="hint">This will remove your saved profile details, SOS contacts, and tour history from this device.</p>
+      <div class="row2">
+        <button id="confirmDeleteBtn" type="button" class="s-confirm-del">Delete</button>
+        <button id="cancelDeleteBtn" type="button" class="ghost">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    const $ = (s, r = document) => r.querySelector(s);
+    const toast = m => {
+      const t = $('#toast');
+      t.textContent = m;
+      t.classList.remove('hidden');
+      clearTimeout(toast.t);
+      toast.t = setTimeout(() => t.classList.add('hidden'), 2200);
+    };
+
+    const THEME_KEY = 'safeguard_theme';
+    const SAVER_KEY = 'safeguard_saver';
+    const HC_KEY = 'safeguard_hc';
+
+    function applyTheme(dark, notify = false) {
+      const theme = dark ? 'dark' : 'light';
+      document.documentElement.dataset.theme = theme;
+      $('#setTheme').checked = dark;
+      try { localStorage.setItem(THEME_KEY, theme); } catch { }
+      if (notify) toast(dark ? 'Dark mode on' : 'Light mode on');
+    }
+
+    function applySaver(on, notify = false) {
+      document.body.classList.toggle('saver', on);
+      $('#setSaver').checked = on;
+      try { localStorage.setItem(SAVER_KEY, on ? '1' : '0'); } catch { }
+      if (notify) toast(on ? 'Battery saver on' : 'Battery saver off');
+    }
+
+    function applyHC(on, notify = false) {
+      document.body.classList.toggle('hc', on);
+      $('#setHC').checked = on;
+      try { localStorage.setItem(HC_KEY, on ? '1' : '0'); } catch { }
+      if (notify) toast(on ? 'High contrast on' : 'High contrast off');
+    }
+
+    try {
+      const savedTheme = localStorage.getItem(THEME_KEY);
+      applyTheme(savedTheme !== 'light');
+      applySaver(localStorage.getItem(SAVER_KEY) === '1');
+      applyHC(localStorage.getItem(HC_KEY) === '1');
+    } catch { }
+
+    $('#setTheme').onchange = e => applyTheme(e.target.checked, true);
+    $('#setSaver').onchange = e => applySaver(e.target.checked, true);
+    $('#setHC').onchange = e => applyHC(e.target.checked, true);
+
+    $('#deleteAccountBtn').onclick = () => $('#deleteSheet').classList.remove('hidden');
+    $('#cancelDeleteBtn').onclick = () => $('#deleteSheet').classList.add('hidden');
+    $('#confirmDeleteBtn').onclick = async () => {
+      const apiBase = `http://${window.location.hostname || '127.0.0.1'}:5000/api`;
+      try {
+        const raw = localStorage.getItem('safeguard_profile_v1');
+        const p = raw ? JSON.parse(raw) : null;
+        if (p && p._id) {
+          await fetch(`${apiBase}/profiles/${p._id}`, { method: 'DELETE' });
+        }
+        await fetch(`${apiBase}/travelroutes`, { method: 'DELETE' });
+      } catch { }
+      try {
+        ['safeguard_profile_v1', 'safeguard_tours_v1', THEME_KEY, SAVER_KEY, HC_KEY].forEach(k => localStorage.removeItem(k));
+      } catch { }
+      $('#deleteSheet').classList.add('hidden');
+      toast('Account deleted');
+      setTimeout(() => { window.location.href = 'index.html'; }, 700);
+    };
+  </script>
+</body>
+
+</html>

@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Tours — SafeGuard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <div class="app tours-app">
+    <header class="top profile-top">
+      <a href="index.html" class="icon back-link" aria-label="Back to SafeGuard" title="Back">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M19 12H5" />
+          <path d="M12 19l-7-7 7-7" />
+        </svg>
+      </a>
+      <h1 class="profile-title">Tours</h1>
+      <button id="clearTopBtn" type="button" class="edit-pill">Clear</button>
+    </header>
+
+    <main class="tours-main">
+      <!-- Summary stats -->
+      <section class="t-stats">
+        <div class="pcard t-stat">
+          <div class="t-stat-label">Total Tours</div>
+          <div id="totalTours" class="t-stat-val">3</div>
+        </div>
+        <div class="pcard t-stat">
+          <div class="t-stat-label">Avg Safety Score</div>
+          <div id="avgScore" class="t-stat-val">88/100</div>
+        </div>
+      </section>
+
+      <!-- Tours list -->
+      <section id="toursList" class="t-list"></section>
+
+      <!-- Bottom clear button -->
+      <button id="clearBottomBtn" type="button" class="t-clear-all">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="3 6 5 6 21 6" />
+          <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+          <path d="M10 11v6M14 11v6" />
+          <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+        </svg>
+        <span>Clear all tours</span>
+      </button>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    const $ = (s, r = document) => r.querySelector(s);
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const toast = m => {
+      const t = $('#toast');
+      t.textContent = m;
+      t.classList.remove('hidden');
+      clearTimeout(toast.t);
+      toast.t = setTimeout(() => t.classList.add('hidden'), 2200);
+    };
+
+    const THEME_KEY = 'safeguard_theme';
+    const API_BASE = `http://${window.location.hostname || '127.0.0.1'}:5000/api`;
+    try {
+      const savedTheme = localStorage.getItem(THEME_KEY);
+      if (savedTheme === 'light' || savedTheme === 'dark') {
+        document.documentElement.dataset.theme = savedTheme;
+      }
+    } catch { }
+
+    const TOURS_KEY = 'safeguard_tours_v1';
+    const samplePayloads = [
+      {
+        from: { name: 'MG Road Metro, Bengaluru', latitude: 12.9756, longitude: 77.6068 },
+        to: { name: 'Indiranagar 100ft Rd, Bengaluru', latitude: 12.9784, longitude: 77.6408 },
+        time: '14 min',
+        distance: 4.2,
+        safety_percentage: 94,
+        mode: 'Safest Route',
+        status: 'Completed safely',
+        notes: 'Well-lit main boulevard, 6 CCTV junctions, Cubbon & Ulsoor patrol checkpoints active.'
+      },
+      {
+        from: { name: 'Cubbon Park, Bengaluru', latitude: 12.9763, longitude: 77.5929 },
+        to: { name: 'Koramangala 4th Block, Bengaluru', latitude: 12.9352, longitude: 77.6245 },
+        time: '22 min',
+        distance: 6.8,
+        safety_percentage: 89,
+        mode: 'Well-Lit Route',
+        status: 'Completed safely',
+        notes: 'Bright avenue coverage along Richmond Road with steady evening foot traffic.'
+      },
+      {
+        from: { name: 'Brigade Road, Bengaluru', latitude: 12.9716, longitude: 77.6069 },
+        to: { name: 'Ulsoor Lake, Bengaluru', latitude: 12.9810, longitude: 77.6190 },
+        time: '11 min',
+        distance: 3.1,
+        safety_percentage: 82,
+        mode: 'Balanced Route',
+        status: 'Completed safely',
+        notes: 'Moderate evening traffic; main commercial stretch well-lit with one caution junction.'
+      }
+    ];
+
+    function formatWhen(dateInput) {
+      const d = dateInput ? new Date(dateInput) : new Date();
+      if (Number.isNaN(d.getTime())) return 'Recent';
+      const now = new Date();
+      const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const startOfDate = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+      const diffDays = Math.round((startOfToday - startOfDate) / 86400000);
+      const timeStr = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      if (diffDays === 0) return `Today · ${timeStr}`;
+      if (diffDays === 1) return `Yesterday · ${timeStr}`;
+      const dayStr = d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+      return `${dayStr} · ${timeStr}`;
+    }
+
+    function mapServerRoute(doc) {
+      return {
+        id: doc._id || doc.id || String(Math.random()),
+        from: doc.from?.name || 'Start location',
+        to: doc.to?.name || 'Destination',
+        when: doc.when || formatWhen(doc.date || doc.createdAt),
+        dist: typeof doc.distance === 'number' ? `${doc.distance} km` : (doc.dist || '0 km'),
+        dur: doc.time || doc.dur || '—',
+        score: Number(doc.safety_percentage ?? doc.score ?? 0),
+        mode: doc.mode || 'Safest Route',
+        status: doc.status || 'Completed safely',
+        notes: doc.notes || (Array.isArray(doc.current_path) && doc.current_path.length
+          ? `Tracked ${doc.current_path.length} route point(s) safely.`
+          : 'Saved travel route from SafeGuard.')
+      };
+    }
+
+    function loadCachedTours() {
+      try {
+        const raw = localStorage.getItem(TOURS_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed.map(mapServerRoute) : [];
+      } catch {
+        return [];
+      }
+    }
+
+    let tours = loadCachedTours();
+    let expandedId = tours[0]?.id || null;
+
+    const saveToursCache = () => {
+      try { localStorage.setItem(TOURS_KEY, JSON.stringify(tours)); } catch { }
+    };
+
+    async function fetchToursFromDB() {
+      try {
+        const res = await fetch(`${API_BASE}/travelroutes`);
+        if (!res.ok) return;
+        const list = await res.json();
+        if (!Array.isArray(list)) return;
+        tours = list.map(mapServerRoute);
+        expandedId = tours[0]?.id || null;
+        saveToursCache();
+        renderTours();
+      } catch { }
+    }
+
+    const scoreBadgeClass = s => s >= 85 ? 'g' : s >= 70 ? 'y' : 'o';
+
+    function renderTours() {
+      const count = tours.length;
+      const avg = count ? Math.round(tours.reduce((sum, t) => sum + Number(t.score || 0), 0) / count) : 0;
+
+      $('#totalTours').textContent = count;
+      $('#avgScore').textContent = count ? `${avg}/100` : '—';
+      $('#clearTopBtn').disabled = !count;
+      $('#clearBottomBtn').classList.toggle('hidden', !count);
+
+      if (!count) {
+        $('#toursList').innerHTML = `
+          <div class="pcard t-empty">
+            <p class="hint">No travel routes saved in database yet. Start a route from Safe Routes to record it here.</p>
+            <button type="button" id="restoreToursBtn" class="ghost">Load sample tours</button>
+          </div>
+        `;
+        $('#restoreToursBtn').onclick = async () => {
+          try {
+            const created = [];
+            for (const item of samplePayloads) {
+              const res = await fetch(`${API_BASE}/travelroutes`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(item)
+              });
+              if (res.ok) {
+                const json = await res.json();
+                if (json.data) created.push(mapServerRoute(json.data));
+              }
+            }
+            if (created.length) {
+              tours = created;
+              expandedId = tours[0]?.id || null;
+              saveToursCache();
+              renderTours();
+              toast('Sample tours saved to database');
+              return;
+            }
+          } catch { }
+          tours = samplePayloads.map((p, idx) => mapServerRoute({ ...p, id: 's' + idx, date: new Date() }));
+          expandedId = tours[0]?.id || null;
+          saveToursCache();
+          renderTours();
+          toast('Sample tours loaded locally');
+        };
+        return;
+      }
+
+      $('#toursList').innerHTML = tours.map(t => {
+        const open = expandedId === t.id;
+        return `
+          <article class="pcard t-card ${open ? 'open' : ''}" data-id="${esc(t.id)}">
+            <button type="button" class="t-card-head" aria-expanded="${open}">
+              <div class="t-head-left">
+                <div class="t-route-title">
+                  <svg class="t-pin" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
+                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 1 1 18 0z" />
+                    <circle cx="12" cy="10" r="3" />
+                  </svg>
+                  <span>${esc(t.from)} → ${esc(t.to)}</span>
+                </div>
+                <div class="t-meta">${esc(t.when)} &nbsp;·&nbsp; ${esc(t.dist)} &nbsp;·&nbsp; ${esc(t.dur)}</div>
+              </div>
+              <div class="t-head-right">
+                <span class="t-score ${scoreBadgeClass(t.score)}">${esc(t.score)}</span>
+                <svg class="t-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  ${open ? '<polyline points="18 15 12 9 6 15" />' : '<polyline points="6 9 12 15 18 9" />'}
+                </svg>
+              </div>
+            </button>
+
+            ${open ? `
+              <div class="t-card-body">
+                <div class="t-detail-row">
+                  <span class="t-detail-label">Route Mode</span>
+                  <span class="t-detail-val">${esc(t.mode)}</span>
+                </div>
+                <div class="t-detail-row">
+                  <span class="t-detail-label">Status</span>
+                  <span class="t-status-ok">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"
+                      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                      <path d="m9 12 2 2 4-4" />
+                    </svg>
+                    ${esc(t.status)}
+                  </span>
+                </div>
+                <div class="t-notes-block">
+                  <div class="t-detail-label">Journey Notes</div>
+                  <p class="t-notes">${esc(t.notes)}</p>
+                </div>
+                <button type="button" class="t-open-btn" data-open="${esc(t.id)}">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="3 11 22 2 13 21 11 13 3 11" />
+                  </svg>
+                  <span>Open in Safe Routes</span>
+                </button>
+              </div>
+            ` : ''}
+          </article>
+        `;
+      }).join('');
+
+      $('#toursList').querySelectorAll('.t-card-head').forEach(btn => {
+        btn.onclick = () => {
+          const id = btn.closest('.t-card').dataset.id;
+          expandedId = expandedId === id ? null : id;
+          renderTours();
+        };
+      });
+
+      $('#toursList').querySelectorAll('[data-open]').forEach(btn => {
+        btn.onclick = () => {
+          const t = tours.find(x => x.id === btn.dataset.open);
+          if (!t) return;
+          const qs = new URLSearchParams({ from: t.from, to: t.to });
+          window.location.href = `index.html?${qs.toString()}`;
+        };
+      });
+    }
+
+    async function clearAllTours() {
+      if (!tours.length) return;
+      tours = [];
+      expandedId = null;
+      saveToursCache();
+      renderTours();
+      try {
+        const res = await fetch(`${API_BASE}/travelroutes`, { method: 'DELETE' });
+        toast(res.ok ? 'All tours cleared from database' : 'All tours cleared locally');
+      } catch {
+        toast('All tours cleared locally');
+      }
+    }
+
+    $('#clearTopBtn').onclick = clearAllTours;
+    $('#clearBottomBtn').onclick = clearAllTours;
+
+    renderTours();
+    fetchToursFromDB();
+  </script>
+</body>
+
+</html>
