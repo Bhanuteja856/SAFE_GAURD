@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Community Reports — SafeGuard</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <div class="app reports-app">
+    <header class="top profile-top">
+      <a href="index.html" class="icon back-link" aria-label="Back to SafeGuard">←</a>
+      <h1 class="profile-title">Community Reports</h1>
+      <span id="reportStatus" class="track-badge active">Live</span>
+    </header>
+
+    <main class="reports-main">
+      <section class="val-stats" aria-label="My trust score and daily quota">
+        <div class="pcard val-stat">
+          <span class="t-stat-label">My Trust Score</span>
+          <strong id="trustScoreVal">—</strong>
+          <span class="hint">−5 per false report</span>
+        </div>
+        <div class="pcard val-stat">
+          <span class="t-stat-label">Reports Today</span>
+          <strong id="dailyQuotaVal">— / 10</strong>
+          <span class="hint">Max 10 per day</span>
+        </div>
+      </section>
+
+      <section class="pcard">
+        <h3>Approved hazards</h3>
+        <p class="hint">Approved, confirmed reports expire after 7 days. Click the map to place the report pin, then
+          drag it to adjust the exact point.</p>
+        <div id="reportsMap" class="map reports-map"></div>
+        <div id="selectedCoordinates" class="selected-coordinates" aria-live="polite">
+          Selected point: click the map to choose a location
+        </div>
+      </section>
+
+      <section class="pcard">
+        <h3>Submit a report</h3>
+        <form id="reportForm" class="reports-form">
+          <label>Hazard
+            <select name="category" required>
+              <option value="dark_street">Dark street</option>
+              <option value="harassment_spot">Harassment spot</option>
+              <option value="broken_road">Broken road</option>
+            </select>
+          </label>
+          <label>Description
+            <textarea name="description" maxlength="500" placeholder="Short description"></textarea>
+          </label>
+          <input name="latitude" type="hidden" required>
+          <input name="longitude" type="hidden" required>
+          <button id="locateBtn" type="button" class="ghost">Use my location</button>
+          <label>Photo (image, up to 5MB)
+            <input name="photo" type="file" accept="image/*" required>
+          </label>
+          <button class="primary" type="submit">Submit for moderation</button>
+          <p id="submitMessage" class="hint"></p>
+        </form>
+      </section>
+
+      <section class="pcard">
+        <h3>Confirm a report</h3>
+        <p class="hint">Sign in, then enter a pending report ID. A report must have one confirmation before approval.
+        </p>
+        <div class="row2">
+          <input id="confirmId" placeholder="Report ID">
+          <button id="confirmBtn" class="primary" type="button">Confirm</button>
+        </div>
+        <p id="confirmMessage" class="hint"></p>
+      </section>
+
+      <section class="pcard">
+        <h3>Moderator queue</h3>
+        <div class="row2 moderator-fields">
+          <input id="moderatorKey" type="password" value="safeguard-demo-moderator" placeholder="Moderator key">
+          <button id="queueBtn" class="ghost" type="button">Load queue</button>
+        </div>
+        <label class="mod-toggle">
+          <input id="includeApprovedChk" type="checkbox" checked>
+          <span>Include approved reports (for removal within 1 min)</span>
+        </label>
+        <div id="moderationQueue" class="moderation-queue"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="reports.js"></script>
+</body>
+
+</html>

@@ -10,6 +10,8 @@ const TravelRoute = require("./travelroutes");
 const Journey = require("./journey");
 const { ValidationEntry, calculatePearson } = require("./validation");
 const { scoreAlternativeRoutes } = require("./services/routeScoringService");
+const createReportRoutes = require("./report-routes");
+const { CommunityReport } = require("./report-model");
 require("dotenv").config({ path: path.join(__dirname, ".env") });
 
 /* ---------- AUTH HELPERS (built-in crypto, zero extra deps) ---------- */
@@ -69,6 +71,17 @@ function requireAuth(req, res, next) {
     next();
 }
 
+function requireModerator(req, res, next) {
+    if (req.headers["x-user-role"] !== "moderator") {
+        return res.status(403).json({ success: false, message: "Moderator role required" });
+    }
+    const expectedKey = process.env.MODERATOR_KEY || "safeguard-demo-moderator";
+    if (req.headers["x-moderator-key"] !== expectedKey) {
+        return res.status(403).json({ success: false, message: "Invalid moderator key" });
+    }
+    next();
+}
+
 function sanitizeProfile(doc) {
     const obj = doc.toObject ? doc.toObject() : { ...doc };
     delete obj.password_hash;
@@ -91,6 +104,8 @@ app.use(express.static(path.join(__dirname, "..", "frontend")));
 app.get("/Backend/app.js", (req, res) => {
     res.sendFile(path.join(__dirname, "app.js"));
 });
+app.use("/api/report-photos", express.static(path.join(__dirname, "uploads", "reports")));
+app.use("/api/community-reports", createReportRoutes({ requireAuth, requireModerator }));
 
 // MongoDB connection
 async function connectDB() {
@@ -310,9 +325,27 @@ app.post("/api/routes/score", async (req, res) => {
         }
 
         // Load only approved/active community reports (ignore rejected/removed)
-        const reports = await Report.find({
-            status: { $nin: ["rejected", "removed"] }
-        }).lean();
+        const [legacyReports, communityReports] = await Promise.all([
+            Report.find({ status: { $nin: ["rejected", "removed"] } }).lean(),
+            CommunityReport.find({
+                status: "approved",
+                decayAt: { $gt: new Date() },
+                confirmCount: { $gte: 1 }
+            }).lean()
+        ]);
+
+        const sevMap = { harassment_spot: 3, dark_street: 2, broken_road: 1 };
+        const reports = [
+            ...legacyReports,
+            ...communityReports.map((c) => ({
+                latitude: c.latitude,
+                longitude: c.longitude,
+                severity: sevMap[c.category] || 2,
+                confirmations: Math.max(1, c.confirmCount || 1),
+                status: "approved",
+                createdAt: c.createdAt
+            }))
+        ];
 
         const scored = await scoreAlternativeRoutes({
             routes: routes.slice(0, 3),

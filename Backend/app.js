@@ -530,30 +530,63 @@ function buildHazardPopup(h) {
 }
 
 async function loadReportsFromDB() {
+  const sevMap = { harassment_spot: 3, dark_street: 2, broken_road: 1 };
+  const labelMap = {
+    harassment_spot: 'Harassment spot',
+    dark_street: 'Dark street',
+    broken_road: 'Broken road'
+  };
+  const combined = [];
   try {
     const res = await fetch(`${API_BASE}/reports`);
-    if (!res.ok) return;
-    const list = await res.json();
-    if (!Array.isArray(list)) return;
-    const dbReports = list
-      .filter(r => Number.isFinite(Number(r.latitude)) && Number.isFinite(Number(r.longitude)))
-      .map(r => ({
-        id: r._id,
-        ownerId: r.owner_id ? String(r.owner_id) : null,
-        pos: [Number(r.latitude), Number(r.longitude)],
-        cat: r.category || 'Hazard',
-        note: r.description || '',
-        sev: Number(r.severity) || 2,
-        ago: r.createdAt ? Math.max(0, Math.round((Date.now() - new Date(r.createdAt).getTime()) / 60000)) : 0,
-        votes: Number(r.confirmations) || 1,
-        route: null,
-        fromDb: true
-      }));
-    if (dbReports.length) {
-      state.reports = dbReports;
-      if (typeof renderReports === 'function') renderReports();
+    if (res.ok) {
+      const list = await res.json();
+      if (Array.isArray(list)) {
+        list
+          .filter(r => Number.isFinite(Number(r.latitude)) && Number.isFinite(Number(r.longitude)))
+          .forEach(r => combined.push({
+            id: r._id,
+            ownerId: r.owner_id ? String(r.owner_id) : null,
+            pos: [Number(r.latitude), Number(r.longitude)],
+            cat: r.category || 'Hazard',
+            note: r.description || '',
+            sev: Number(r.severity) || 2,
+            ago: r.createdAt ? Math.max(0, Math.round((Date.now() - new Date(r.createdAt).getTime()) / 60000)) : 0,
+            votes: Number(r.confirmations) || 1,
+            route: null,
+            fromDb: true
+          }));
+      }
     }
   } catch { }
+
+  try {
+    const res2 = await fetch(`${API_BASE}/community-reports/public`);
+    if (res2.ok) {
+      const json2 = await res2.json();
+      const list2 = Array.isArray(json2?.data) ? json2.data : [];
+      list2
+        .filter(r => Number.isFinite(Number(r.latitude)) && Number.isFinite(Number(r.longitude)))
+        .forEach(r => combined.push({
+          id: r._id,
+          ownerId: null,
+          pos: [Number(r.latitude), Number(r.longitude)],
+          cat: labelMap[r.category] || r.category || 'Hazard',
+          note: r.description || '',
+          sev: sevMap[r.category] || 2,
+          ago: r.createdAt ? Math.max(0, Math.round((Date.now() - new Date(r.createdAt).getTime()) / 60000)) : 0,
+          votes: Number(r.confirmCount) || 1,
+          route: null,
+          fromDb: false,
+          fromCommunity: true
+        }));
+    }
+  } catch { }
+
+  if (combined.length) {
+    state.reports = combined;
+    if (typeof renderReports === 'function') renderReports();
+  }
 }
 loadReportsFromDB();
 
@@ -1536,7 +1569,7 @@ renderPlaces(); renderReports();
 
 // report modal
 let repCat = 'Lighting';
-$('#reportBtn').onclick = () => { $('#reportModal').classList.remove('hidden'); $('#crosshair').classList.remove('hidden'); $('#drawer').classList.add('hidden'); $('#reportBtn').classList.add('hidden'); };
+$('#reportBtn').onclick = () => { window.location.href = 'reports.html'; };
 function closeReport() { $('#reportModal').classList.add('hidden'); $('#crosshair').classList.add('hidden'); $('#reportBtn').classList.remove('hidden'); $('#reportNote').value = ''; }
 $('#closeReport').onclick = closeReport;
 $$('#cats button').forEach(b => b.onclick = () => { $$('#cats button').forEach(x => x.classList.toggle('on', x === b)); repCat = b.dataset.c; });
