@@ -11,7 +11,7 @@ const Journey = require("./journey");
 const { ValidationEntry, calculatePearson } = require("./validation");
 const { scoreAlternativeRoutes } = require("./services/routeScoringService");
 const createReportRoutes = require("./report-routes");
-const { CommunityReport, ModerationLog } = require("./report-model");
+const { CommunityReport, ModerationLog, UserTrust } = require("./report-model");
 const Admin = require("./admin");
 const AdminSetup = require("./adminsetup");
 const AuditLog = require("./audit");
@@ -405,6 +405,13 @@ app.patch("/api/reports/:id/status", requireAuth, requireModerator, async (req, 
         if (!updated) {
             return res.status(404).json({ success: false, message: "Report not found" });
         }
+        if ((status === "rejected" || status === "removed") && updated.owner_id) {
+            await UserTrust.findOneAndUpdate(
+                { userId: String(updated.owner_id) },
+                [{ $set: { score: { $max: [0, { $subtract: [{ $ifNull: ["$score", 100] }, 5] }] } } }],
+                { upsert: true, new: true }
+            );
+        }
         logAudit({ actorId: req.userId, actorRole: req.userRole || "moderator", action: "report.status_changed", target: req.params.id, details: `Status set to ${status}`, req });
         res.json({ success: true, data: updated });
     } catch (error) {
@@ -651,13 +658,18 @@ app.post("/api/auth/signup", async (req, res) => {
             sos_details: []
         });
         const saved = await profile.save();
+        await UserTrust.findOneAndUpdate(
+            { userId: String(saved._id) },
+            { $setOnInsert: { score: 100 } },
+            { upsert: true }
+        );
         logAudit({ actorId: saved._id, actorEmail: saved.mail, actorRole: "user", action: "user.signup", target: saved.mail, req });
         const token = signToken(saved._id);
         res.status(201).json({
             success: true,
             message: "Account created successfully",
             token,
-            data: sanitizeProfile(saved)
+            data: { ...sanitizeProfile(saved), trust_score: 100 }
         });
     } catch (error) {
         const isDup = error.code === 11000;
@@ -833,12 +845,13 @@ app.post("/api/auth/signin", async (req, res) => {
             return res.status(401).json({ success: false, message: "Incorrect password" });
         }
         const token = signToken(profile._id);
+        const trust = await UserTrust.findOne({ userId: String(profile._id) }).lean();
         logAudit({ actorId: profile._id, actorEmail: profile.mail, actorRole: profile.role || "user", action: "user.signin", target: profile.mail, req });
         res.json({
             success: true,
             message: "Signed in successfully",
             token,
-            data: sanitizeProfile(profile)
+            data: { ...sanitizeProfile(profile), trust_score: trust ? trust.score : 100 }
         });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
@@ -1007,11 +1020,14 @@ app.get("/api/admin/activity", requireAdminAuth, async (req, res) => {
 
 app.get("/api/auth/me", requireAuth, async (req, res) => {
     try {
-        const profile = await Profile.findById(req.userId);
+        const [profile, trust] = await Promise.all([
+            Profile.findById(req.userId),
+            UserTrust.findOne({ userId: String(req.userId) }).lean()
+        ]);
         if (!profile) {
             return res.status(404).json({ success: false, message: "Account not found" });
         }
-        res.json({ success: true, data: sanitizeProfile(profile) });
+        res.json({ success: true, data: { ...sanitizeProfile(profile), trust_score: trust ? trust.score : 100 } });
     } catch (error) {
         res.status(400).json({ success: false, message: error.message });
     }
