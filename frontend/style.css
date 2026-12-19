@@ -2824,3 +2824,169 @@ textarea {
         padding: 11px 10px;
     }
 }
+
+/* R5: Telugu/Hindi language switcher, onboarding, 360px layout & WCAG accessibility */
+html,
+body {
+    overflow-x: hidden;
+    max-width: 100%
+}
+
+:root {
+    --mute: #475569
+}
+
+[data-theme=dark] {
+    --mute: #cbd5e1
+}
+
+:focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px
+}
+
+.lang-switch {
+    display: inline-flex;
+    align-items: center;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 2px;
+    gap: 2px;
+    flex: none
+}
+
+.lang-btn {
+    padding: 4px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--mute);
+    line-height: 1.2
+}
+
+.lang-btn.active {
+    background: var(--brand);
+    color: #fff
+}
+
+/* Onboarding modal */
+.ob-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    text-align: center;
+    padding: 18px 16px
+}
+
+.ob-step-pill {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--brand);
+    background: color-mix(in srgb, var(--brand) 14%, transparent);
+    padding: 4px 10px;
+    border-radius: 999px
+}
+
+.ob-skip {
+    padding: 4px 10px;
+    font-size: 12.5px
+}
+
+.ob-icon {
+    font-size: 42px;
+    line-height: 1.1;
+    margin-top: 2px
+}
+
+.ob-lang-box {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 10px
+}
+
+.ob-lang-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px
+}
+
+.ob-lang-row .lang-btn {
+    padding: 8px 6px;
+    font-size: 13px;
+    border: 1px solid var(--line)
+}
+
+.ob-voice-row {
+    font-size: 13px;
+    font-weight: 600;
+    text-align: left
+}
+
+.ob-dots {
+    display: flex;
+    justify-content: center;
+    gap: 6px
+}
+
+.ob-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--line);
+    transition: width .15s ease, background .15s ease
+}
+
+.ob-dot.active {
+    width: 20px;
+    border-radius: 999px;
+    background: var(--brand)
+}
+
+/* Strict 360px phone-width safety (zero horizontal overflow) */
+@media (max-width: 390px) {
+    .top {
+        padding: 0 8px;
+        gap: 5px
+    }
+
+    .brand {
+        font-size: 15px
+    }
+
+    .status {
+        gap: 4px
+    }
+
+    #userStatus {
+        display: none
+    }
+
+    .actions {
+        gap: 4px
+    }
+
+    .icon {
+        width: 32px;
+        height: 32px;
+        font-size: 15px
+    }
+
+    .lang-btn {
+        padding: 3px 5px;
+        font-size: 10.5px
+    }
+
+    .rcard {
+        min-width: 250px;
+        max-width: calc(100vw - 24px)
+    }
+
+    .row2 {
+        flex-wrap: wrap
+    }
+}

@@ -47,7 +47,16 @@ const km = (a, b) => {
 const ago = m => m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago';
 const scoreClass = s => s >= 70 ? 'g' : s >= 40 ? 'y' : 'r';
 const scoreColor = s => s >= 70 ? '#16a34a' : s >= 40 ? '#eab308' : '#ef4444';
-const scoreLabel = s => s >= 70 ? 'Safe' : s >= 40 ? 'Moderate' : 'Risk';
+const tr = (k, vars) => window.SG_I18N ? window.SG_I18N.t(k, vars) : k;
+const speakText = (k, vars, force = false) => window.SG_I18N ? window.SG_I18N.speak(k, vars, force) : false;
+const routeDisplayName = name => {
+  const n = String(name || '').toLowerCase();
+  if (n === 'safest') return tr('route_safest');
+  if (n === 'fastest') return tr('route_fastest');
+  if (n === 'balanced') return tr('route_balanced');
+  return tr('route_alternative');
+};
+const scoreLabel = s => s >= 70 ? tr('lbl_safe') : s >= 40 ? tr('lbl_moderate') : tr('lbl_risk');
 const emoji = (e, size = 28) => L.divIcon({ className: '', html: `<div class="emj">${e}</div>`, iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
 const tiles = () => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 19,
@@ -171,9 +180,9 @@ try {
 function setSaver(on, silent = false) {
   document.body.classList.toggle('saver', on);
   $('#saverBtn').setAttribute('aria-pressed', on); $('#setSaver').checked = on;
-  $('#userStatus').textContent = on ? 'Battery saver' : 'Protected';
+  $('#userStatus').textContent = on ? tr('status_saver') : tr('status_protected');
   try { localStorage.setItem('safeguard_saver', on ? '1' : '0'); } catch { }
-  if (!silent) toast(on ? 'Battery saver on' : 'Battery saver off');
+  if (!silent) toast(on ? tr('status_saver') : tr('status_protected'));
 }
 function setHC(on) {
   document.body.classList.toggle('hc', on);
@@ -229,6 +238,96 @@ document.addEventListener('keydown', e => {
 });
 
 $('#closeSettings').onclick = () => $('#settings').classList.add('hidden');
+
+/* ---------- R5: LANGUAGE SWITCHER, VOICE READOUT & 5-STEP ONBOARDING ---------- */
+$$('[data-lang-btn]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    window.SG_I18N?.setLang(btn.dataset.langBtn);
+  });
+});
+
+$('#voiceBtn')?.addEventListener('click', () => {
+  if (!window.SG_I18N) return;
+  const next = !window.SG_I18N.isVoiceEnabled();
+  window.SG_I18N.setVoiceEnabled(next);
+  toast(tr(next ? 'msg_voice_on' : 'msg_voice_off'));
+  if (next) speakText('msg_voice_on', null, true);
+});
+
+window.addEventListener('safeguard:langchange', () => {
+  if (typeof renderDeck === 'function' && routes.length) renderDeck();
+  if (typeof activeJourneyRoute !== 'undefined' && activeJourneyRoute && typeof renderLiveBar === 'function') {
+    renderLiveBar(activeJourneyRoute, tr('status_live'));
+  }
+  if (typeof renderOnboardingStep === 'function' && !$('#onboardingModal')?.classList.contains('hidden')) {
+    renderOnboardingStep();
+  }
+});
+
+const ONBOARD_KEY = 'safeguard_onboarded_v1';
+const OB_STEPS = [
+  { icon: '🌐', titleKey: 'ob_1_title', descKey: 'ob_1_desc', showLang: true },
+  { icon: '🛡️', titleKey: 'ob_2_title', descKey: 'ob_2_desc', showLang: false },
+  { icon: '📍', titleKey: 'ob_3_title', descKey: 'ob_3_desc', showLang: false },
+  { icon: '⚠️', titleKey: 'ob_4_title', descKey: 'ob_4_desc', showLang: false },
+  { icon: '🚨', titleKey: 'ob_5_title', descKey: 'ob_5_desc', showLang: false }
+];
+let obStep = 0;
+
+function renderOnboardingStep() {
+  const modal = $('#onboardingModal');
+  if (!modal) return;
+  const s = OB_STEPS[obStep];
+  $('#obStepLabel').textContent = tr('ob_step_label', { n: obStep + 1, total: OB_STEPS.length });
+  $('#obIcon').textContent = s.icon;
+  $('#obTitle').textContent = tr(s.titleKey);
+  $('#obDesc').textContent = tr(s.descKey);
+  $('#obLangBox').classList.toggle('hidden', !s.showLang);
+  if (s.showLang && $('#obVoiceChk')) {
+    $('#obVoiceChk').checked = window.SG_I18N ? window.SG_I18N.isVoiceEnabled() : true;
+  }
+  $('#obBackBtn').classList.toggle('hidden', obStep === 0);
+  $('#obNextBtn').textContent = tr(obStep === OB_STEPS.length - 1 ? 'ob_finish' : 'ob_next');
+  $('#obDots').innerHTML = OB_STEPS.map((_, idx) => `<span class="ob-dot ${idx === obStep ? 'active' : ''}"></span>`).join('');
+}
+
+function openOnboarding(step = 0) {
+  obStep = step;
+  renderOnboardingStep();
+  $('#onboardingModal')?.classList.remove('hidden');
+}
+
+function closeOnboarding() {
+  $('#onboardingModal')?.classList.add('hidden');
+  try { localStorage.setItem(ONBOARD_KEY, '1'); } catch { }
+}
+
+$('#obVoiceChk')?.addEventListener('change', e => {
+  window.SG_I18N?.setVoiceEnabled(e.target.checked);
+});
+$('#obSpeakBtn')?.addEventListener('click', () => {
+  const s = OB_STEPS[obStep];
+  speakText(`${tr(s.titleKey)}. ${tr(s.descKey)}`, null, true);
+});
+$('#obBackBtn')?.addEventListener('click', () => {
+  if (obStep > 0) { obStep--; renderOnboardingStep(); }
+});
+$('#obNextBtn')?.addEventListener('click', () => {
+  if (obStep < OB_STEPS.length - 1) { obStep++; renderOnboardingStep(); }
+  else closeOnboarding();
+});
+$('#obSkipBtn')?.addEventListener('click', closeOnboarding);
+$('#replayOnboardingMenuBtn')?.addEventListener('click', () => {
+  setProfileMenu(false);
+  openOnboarding(0);
+});
+
+try {
+  const qp = new URLSearchParams(window.location.search);
+  if (qp.get('onboarding') === '1' || !localStorage.getItem(ONBOARD_KEY)) {
+    openOnboarding(0);
+  }
+} catch { }
 
 let safetyTilesAdded = false;
 function switchTab(tab) {
@@ -824,16 +923,16 @@ function renderDeck() {
   $('#routeDeck').innerHTML = routes.map(r => `
     <div class="rcard ${selRoute === r.id ? 'sel' : ''}" data-id="${r.id}">
       <h4>
-        <span>${r.icon} ${r.name}</span>
+        <span>${r.icon} ${esc(routeDisplayName(r.name))}</span>
         <span class="score-wrap">
           <span class="badge ${scoreClass(r.score)}">${r.score} · ${scoreLabel(r.score)}</span>
-          <button type="button" class="score-info-btn" data-info="1" title="How this score works" aria-label="How this score works">ⓘ</button>
+          <button type="button" class="score-info-btn" data-info="1" title="${esc(tr('score_info_title'))}" aria-label="${esc(tr('score_info_title'))}">ⓘ</button>
         </span>
       </h4>
       <div class="meta">${r.min} min · ${r.dist} km · ${r.reportCount ?? 0} reports${r.confidence !== null ? ` · ${r.confidence}% conf` : ''}${r.period ? ` · ${r.period === 'night' ? '🌙' : '☀️'}` : ''}</div>
       ${selRoute === r.id
-      ? `<div class="row2"><button type="button" class="go start" data-start="${r.id}">▶ Start</button><button type="button" class="go" data-preview="${r.id}">Preview</button></div>`
-      : `<button type="button" class="go">Select route</button>`}
+      ? `<div class="row2"><button type="button" class="go start" data-start="${r.id}">${esc(tr('btn_start'))}</button><button type="button" class="go" data-preview="${r.id}">${esc(tr('btn_preview'))}</button><button type="button" class="go" data-speak="${r.id}">${esc(tr('btn_listen'))}</button></div>`
+      : `<button type="button" class="go">${esc(tr('btn_select_route'))}</button>`}
     </div>`).join('');
   $$('.rcard').forEach(c => c.onclick = () => {
     const id = c.dataset.id;
@@ -842,6 +941,17 @@ function renderDeck() {
   $$('[data-info]').forEach(btn => btn.onclick = e => {
     e.stopPropagation();
     openScoreInfoModal();
+  });
+  $$('[data-speak]').forEach(btn => btn.onclick = e => {
+    e.stopPropagation();
+    const r = routes.find(x => x.id === btn.dataset.speak);
+    if (!r) return;
+    speakText('msg_routes_found', {
+      count: routes.length,
+      best: routeDisplayName(r.name),
+      score: r.score,
+      min: r.min
+    }, true);
   });
   $$('[data-start]').forEach(btn => btn.onclick = e => {
     e.stopPropagation();
@@ -903,8 +1013,8 @@ document.addEventListener('click', e => { if (!e.target.closest('.search')) hide
 
 $('#searchBtn').onclick = async () => {
   const b = $('#searchBtn'), fromTxt = $('#from').value.trim(), toTxt = $('#to').value.trim();
-  if (!fromTxt || !toTxt) return toast('Enter both start and destination');
-  hideSug(); b.textContent = 'Finding routes…'; b.disabled = true;
+  if (!fromTxt || !toTxt) return toast(tr('msg_enter_both'));
+  hideSug(); b.textContent = tr('btn_finding_routes'); b.disabled = true;
   try {
     if (!endpoints.from) {
       const res = await geocode(fromTxt);
@@ -923,11 +1033,19 @@ $('#searchBtn').onclick = async () => {
     if (stepMarker) { routeMap.removeLayer(stepMarker); stepMarker = null; }
     renderDeck(); drawRoutes();
     routeMap.fitBounds(L.latLngBounds([endpoints.from, endpoints.to]), { padding: [36, 36] });
-    toast(`${routes.length} route${routes.length > 1 ? 's' : ''} found`);
+    const best = routes.find(x => x.name === 'Safest') || routes[0];
+    const spokenVars = {
+      count: routes.length,
+      best: routeDisplayName(best?.name || 'Safest'),
+      score: best?.score ?? 0,
+      min: best?.min ?? 1
+    };
+    toast(tr('msg_routes_found', spokenVars));
+    speakText('msg_routes_found', spokenVars);
   } catch (err) {
     toast(err.message || 'Could not fetch routes — check internet');
   } finally {
-    b.textContent = 'Find safe routes'; b.disabled = false;
+    b.textContent = tr('btn_find_routes'); b.disabled = false;
   }
 };
 
@@ -1200,7 +1318,10 @@ function triggerCheckIn(manual = true) {
   if (activeJourneyId) {
     postJourney(`/${activeJourneyId}/checkin`, {});
   }
-  if (manual) toast('✅ Checked in safely — contacts updated');
+  if (manual) {
+    toast(tr('msg_checkin_ok'));
+    speakText('msg_checkin_ok');
+  }
 }
 
 function triggerJourneyAlert(type, message, distance_m) {
@@ -1208,7 +1329,8 @@ function triggerJourneyAlert(type, message, distance_m) {
   navigator.vibrate?.([200, 100, 200]);
   showLiveAlert(message);
   toast(message);
-  $('#userStatus').textContent = 'ALERT active';
+  speakText(message);
+  $('#userStatus').textContent = tr('status_alert');
   if (activeJourneyId) {
     postJourney(`/${activeJourneyId}/alert`, {
       type,
@@ -1290,7 +1412,9 @@ function handleJourneyPosition(pos, acc = 0, forcePush = false, heading = null) 
     }
     stopLiveNavigation(true);
     playAlertBeep(587, 2);
-    $('#arrivedMsg').textContent = `You reached within ${distRounded} m of ${destName}. Trusted contacts have been notified that you arrived safely.`;
+    const arrivedTxt = tr('msg_arrived_speak', { dist: distRounded, dest: destName });
+    $('#arrivedMsg').textContent = arrivedTxt;
+    speakText(arrivedTxt);
     $('#arrivedTrackLink').href = `track.html${jId ? `?id=${encodeURIComponent(jId)}` : ''}`;
     $('#arrivedOverlay').classList.remove('hidden');
     return;
@@ -1301,7 +1425,7 @@ function handleJourneyPosition(pos, acc = 0, forcePush = false, heading = null) 
     deviationAlerted = true;
     triggerJourneyAlert(
       'deviation',
-      `⚠️ Route deviation: ${Math.round(lastDeviationM)} m off safe route! Contacts alerted.`,
+      tr('msg_deviation_alert', { dist: Math.round(lastDeviationM) }),
       Math.round(lastDeviationM)
     );
   } else if (lastDeviationM <= DEVIATION_LIMIT_M && deviationAlerted) {
@@ -1488,23 +1612,23 @@ function renderLiveBar(r, statusText) {
     <div class="live-head">
       <span class="live-dot"></span>
       <div class="live-info">
-        <strong>${r.icon} ${esc(r.name)} · ${r.min} min (${r.dist} km)</strong>
+        <strong>${r.icon} ${esc(routeDisplayName(r.name))} · ${r.min} min (${r.dist} km)</strong>
         <span id="liveTrackMeta">${esc(statusText)}</span>
       </div>
-      <button type="button" class="live-btn" id="recenterLiveBtn" title="Center on me">📍</button>
-      <button type="button" class="live-btn" id="toggleDemoBtn" title="Demo simulation">Demo</button>
-      <button type="button" class="live-btn stop" id="stopLiveBtn">Stop</button>
+      <button type="button" class="live-btn" id="recenterLiveBtn" title="Center on me" aria-label="Center on me">📍</button>
+      <button type="button" class="live-btn" id="toggleDemoBtn" title="Demo simulation">${esc(tr('live_demo'))}</button>
+      <button type="button" class="live-btn stop" id="stopLiveBtn">${esc(tr('live_stop'))}</button>
     </div>
     <div class="live-metrics">
-      <div><span>To Dest</span><strong id="liveDistVal">—</strong></div>
-      <div><span>Off Route</span><strong id="liveDevVal">0 m</strong></div>
-      <div><span>Check-in</span><strong id="liveCheckinVal">${fmtClock(CHECKIN_INTERVAL_SEC)}</strong></div>
+      <div><span>${esc(tr('live_to_dest'))}</span><strong id="liveDistVal">—</strong></div>
+      <div><span>${esc(tr('live_off_route'))}</span><strong id="liveDevVal">0 m</strong></div>
+      <div><span>${esc(tr('live_checkin'))}</span><strong id="liveCheckinVal">${fmtClock(CHECKIN_INTERVAL_SEC)}</strong></div>
     </div>
     <div class="live-actions">
-      <button type="button" class="la-safe" id="liveCheckinBtn">✅ Safe</button>
-      <a id="liveShareBtn" href="track.html" target="_blank" rel="noopener">👁 Track</a>
-      <button type="button" id="liveFakeCallBtn">📱 Call</button>
-      <button type="button" class="la-sos" id="liveQuickSosBtn">🚨 SOS</button>
+      <button type="button" class="la-safe" id="liveCheckinBtn">${esc(tr('live_safe'))}</button>
+      <a id="liveShareBtn" href="track.html" target="_blank" rel="noopener">${esc(tr('live_track'))}</a>
+      <button type="button" id="liveFakeCallBtn">${esc(tr('live_call'))}</button>
+      <button type="button" class="la-sos" id="liveQuickSosBtn">${esc(tr('live_sos'))}</button>
     </div>
     <div id="liveDemoRow" class="demo-row hidden">
       <button type="button" id="demoDeviateBtn">Deviate +250m</button>
@@ -1608,7 +1732,8 @@ async function startLiveNavigation(routeId) {
     activeJourneyId = jDoc._id;
     const shareEl = $('#liveShareBtn');
     if (shareEl) shareEl.href = getTrackerUrl(activeJourneyId);
-    toast('Live journey started — share Track link with contacts');
+    toast(tr('msg_journey_started', { route: routeDisplayName(r.name) }));
+    speakText('msg_journey_started', { route: routeDisplayName(r.name) });
   }
   saveActiveJourneyState();
 
@@ -1801,6 +1926,7 @@ $('#cancelSOS').onclick = () => { clearInterval(cdTimer); $('#sosOverlay').class
 
 async function dispatch() {
   $('#sosDone').classList.remove('hidden'); $('#sosCoords').textContent = 'Getting your location…'; $('#sosMsg').value = '';
+  speakText('msg_sos_speak');
   const pos = await new Promise(res => navigator.geolocation
     ? navigator.geolocation.getCurrentPosition(p => res([p.coords.latitude, p.coords.longitude, true]), () => res([...state.user.pos, false]), { timeout: 6000, enableHighAccuracy: true })
     : res([...state.user.pos, false]));

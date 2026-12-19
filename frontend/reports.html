@@ -13,19 +13,19 @@
   <div class="app reports-app">
     <header class="top profile-top">
       <a href="index.html" class="icon back-link" aria-label="Back to SafeGuard">←</a>
-      <h1 class="profile-title">Community Reports</h1>
+      <h1 class="profile-title" data-i18n="page_reports">Community Reports</h1>
       <span id="reportStatus" class="track-badge active">Live</span>
     </header>
 
     <main class="reports-main">
       <section class="val-stats" aria-label="My trust score and daily quota">
         <div class="pcard val-stat">
-          <span class="t-stat-label">My Trust Score</span>
+          <span class="t-stat-label" data-i18n="reports_trust">My Trust Score</span>
           <strong id="trustScoreVal">—</strong>
           <span class="hint">−5 per false report</span>
         </div>
         <div class="pcard val-stat">
-          <span class="t-stat-label">Reports Today</span>
+          <span class="t-stat-label" data-i18n="reports_today">Reports Today</span>
           <strong id="dailyQuotaVal">— / 10</strong>
           <span class="hint">Max 10 per day</span>
         </div>
@@ -56,11 +56,11 @@
           </label>
           <input name="latitude" type="hidden" required>
           <input name="longitude" type="hidden" required>
-          <button id="locateBtn" type="button" class="ghost">Use my location</button>
+          <button id="locateBtn" type="button" class="ghost" data-i18n="reports_use_loc">Use my location</button>
           <label>Photo (image, up to 5MB)
             <input name="photo" type="file" accept="image/*" required>
           </label>
-          <button class="primary" type="submit">Submit for moderation</button>
+          <button class="primary" type="submit" data-i18n="reports_submit">Submit for moderation</button>
           <p id="submitMessage" class="hint"></p>
         </form>
       </section>
@@ -92,6 +92,7 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="i18n.js"></script>
   <script src="reports.js"></script>
 </body>
 

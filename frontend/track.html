@@ -19,7 +19,7 @@
           <path d="M12 19l-7-7 7-7" />
         </svg>
       </a>
-      <h1 class="profile-title">Live Tracker</h1>
+      <h1 class="profile-title" data-i18n="page_tracker">Live Tracker</h1>
       <span id="trackBadge" class="track-badge active">Live</span>
     </header>
 
@@ -65,6 +65,7 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="i18n.js"></script>
   <script>
     const $ = (s, r = document) => r.querySelector(s);
     const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

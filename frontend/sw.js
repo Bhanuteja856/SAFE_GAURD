@@ -1,5 +1,5 @@
-const CACHE = 'safeguard-shell-v1';
-const SHELL = ['./index.html', './style.css', './profile.html', './travel-routes.html', './settings.html', './track.html'];
+const CACHE = 'safeguard-shell-v2';
+const SHELL = ['./index.html', './style.css', './i18n.js', './profile.html', './travel-routes.html', './settings.html', './track.html', './validation.html', './reports.html', './moderator.html'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => { }));

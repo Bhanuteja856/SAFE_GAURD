@@ -18,7 +18,7 @@
           <path d="M12 19l-7-7 7-7" />
         </svg>
       </a>
-      <h1 class="profile-title">Tours</h1>
+      <h1 class="profile-title" data-i18n="page_tours">Tours</h1>
       <button id="clearTopBtn" type="button" class="edit-pill">Clear</button>
     </header>
 
@@ -26,11 +26,11 @@
       <!-- Summary stats -->
       <section class="t-stats">
         <div class="pcard t-stat">
-          <div class="t-stat-label">Total Tours</div>
+          <div class="t-stat-label" data-i18n="tours_total">Total Tours</div>
           <div id="totalTours" class="t-stat-val">3</div>
         </div>
         <div class="pcard t-stat">
-          <div class="t-stat-label">Avg Safety Score</div>
+          <div class="t-stat-label" data-i18n="tours_avg">Avg Safety Score</div>
           <div id="avgScore" class="t-stat-val">88/100</div>
         </div>
       </section>
@@ -47,13 +47,14 @@
           <path d="M10 11v6M14 11v6" />
           <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
         </svg>
-        <span>Clear all tours</span>
+        <span data-i18n="tours_clear_all">Clear all tours</span>
       </button>
     </main>
   </div>
 
   <div id="toast" class="toast hidden"></div>
 
+  <script src="i18n.js"></script>
   <script>
     const $ = (s, r = document) => r.querySelector(s);
     const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

@@ -48,7 +48,7 @@
           <div class="admin-page-heading">
             <div>
               <p class="admin-kicker">MODERATOR PANEL</p>
-              <h2><span class="admin-heading-icon" aria-hidden="true">♟</span> Moderation Queue</h2>
+              <h2><span class="admin-heading-icon" aria-hidden="true">♟</span> <span data-i18n="page_moderator">Moderation Queue</span></h2>
               <p id="modUserMeta" class="hint">Review, approve, or remove community hazard reports.</p>
             </div>
             <button id="modRefreshBtn" type="button" class="ghost admin-refresh">↻ Refresh</button>
@@ -83,6 +83,7 @@
     </main>
   </div>
 
+  <script src="i18n.js"></script>
   <script>
     (() => {
       const $ = (s, r = document) => r.querySelector(s);

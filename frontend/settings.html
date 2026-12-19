@@ -18,15 +18,38 @@
           <path d="M12 19l-7-7 7-7" />
         </svg>
       </a>
-      <h1 class="profile-title">Settings</h1>
+      <h1 class="profile-title" data-i18n="page_settings">Settings</h1>
     </header>
 
     <main class="settings-main">
       <section class="pcard s-card" aria-label="Appearance and accessibility settings">
         <label class="s-row">
           <span class="s-text">
-            <span class="s-title">Dark mode</span>
-            <span class="s-sub">Switch between dark and light appearance</span>
+            <span class="s-title" data-i18n="set_lang">App language</span>
+            <span class="s-sub" data-i18n="set_lang_sub">Switch between English, Telugu, and Hindi</span>
+          </span>
+          <select id="langSelect" class="admin-role-select" aria-label="App language">
+            <option value="en">English</option>
+            <option value="te">తెలుగు (Telugu)</option>
+            <option value="hi">हिन्दी (Hindi)</option>
+          </select>
+        </label>
+
+        <label class="s-row">
+          <span class="s-text">
+            <span class="s-title" data-i18n="set_voice">Voice readout (Text-to-Speech)</span>
+            <span class="s-sub" data-i18n="set_voice_sub">Read route scores and safety alerts aloud</span>
+          </span>
+          <span class="switch">
+            <input type="checkbox" id="setVoice" checked>
+            <span></span>
+          </span>
+        </label>
+
+        <label class="s-row">
+          <span class="s-text">
+            <span class="s-title" data-i18n="set_dark_mode">Dark mode</span>
+            <span class="s-sub" data-i18n="set_dark_sub">Switch between dark and light appearance</span>
           </span>
           <span class="switch">
             <input type="checkbox" id="setTheme" checked>
@@ -36,8 +59,8 @@
 
         <label class="s-row">
           <span class="s-text">
-            <span class="s-title">Battery saver</span>
-            <span class="s-sub">Disable animations to conserve power</span>
+            <span class="s-title" data-i18n="set_saver">Battery saver</span>
+            <span class="s-sub" data-i18n="set_saver_sub">Disable animations to conserve power</span>
           </span>
           <span class="switch">
             <input type="checkbox" id="setSaver">
@@ -47,8 +70,8 @@
 
         <label class="s-row">
           <span class="s-text">
-            <span class="s-title">High contrast</span>
-            <span class="s-sub">Boost border and button visibility</span>
+            <span class="s-title" data-i18n="set_hc">High contrast</span>
+            <span class="s-sub" data-i18n="set_hc_sub">Boost border and button visibility</span>
           </span>
           <span class="switch">
             <input type="checkbox" id="setHC">
@@ -57,7 +80,8 @@
         </label>
       </section>
 
-      <button id="deleteAccountBtn" type="button" class="s-delete-btn">Delete account</button>
+      <a href="index.html?onboarding=1" class="ghost linkbtn wide" data-i18n="set_replay_ob">🎓 Replay onboarding guide</a>
+      <button id="deleteAccountBtn" type="button" class="s-delete-btn" data-i18n="set_delete_acc">Delete account</button>
     </main>
   </div>
 
@@ -74,6 +98,7 @@
 
   <div id="toast" class="toast hidden"></div>
 
+  <script src="i18n.js"></script>
   <script>
     const $ = (s, r = document) => r.querySelector(s);
     const toast = m => {
@@ -120,6 +145,15 @@
     $('#setTheme').onchange = e => applyTheme(e.target.checked, true);
     $('#setSaver').onchange = e => applySaver(e.target.checked, true);
     $('#setHC').onchange = e => applyHC(e.target.checked, true);
+    $('#langSelect').onchange = e => {
+      window.SG_I18N?.setLang(e.target.value);
+      toast(window.SG_I18N?.t('set_lang') || 'Language updated');
+    };
+    $('#setVoice').onchange = e => {
+      window.SG_I18N?.setVoiceEnabled(e.target.checked);
+      toast(window.SG_I18N?.t(e.target.checked ? 'msg_voice_on' : 'msg_voice_off') || 'Updated');
+      if (e.target.checked) window.SG_I18N?.speak('msg_voice_on', null, true);
+    };
 
     $('#deleteAccountBtn').onclick = () => $('#deleteSheet').classList.remove('hidden');
     $('#cancelDeleteBtn').onclick = () => $('#deleteSheet').classList.add('hidden');

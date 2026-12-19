@@ -16,23 +16,29 @@
 <body>
   <div class="app">
     <header class="top">
-      <div class="brand"><span class="logo">🛡️</span><b>SafeGuard</b></div>
-      <div class="status"><span class="dot"></span><span id="userStatus">Protected</span></div>
+      <div class="brand"><span class="logo">🛡️</span><b data-i18n="brand">SafeGuard</b></div>
+      <div class="status"><span class="dot"></span><span id="userStatus" data-i18n="status_protected">Protected</span></div>
       <div class="actions">
-        <button id="saverBtn" class="icon" aria-pressed="false" title="Battery saver">🔋</button>
-        <button id="themeBtn" class="icon" title="Toggle theme">🌙</button>
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" class="lang-btn active" data-lang-btn="en" aria-pressed="true">EN</button>
+          <button type="button" class="lang-btn" data-lang-btn="te" aria-pressed="false">తె</button>
+          <button type="button" class="lang-btn" data-lang-btn="hi" aria-pressed="false">हिं</button>
+        </div>
+        <button id="voiceBtn" class="icon" aria-pressed="true" title="Toggle voice readout" data-i18n-title="title_voice" aria-label="Toggle voice readout">🔊</button>
+        <button id="saverBtn" class="icon" aria-pressed="false" title="Battery saver" data-i18n-title="title_saver" aria-label="Battery saver">🔋</button>
+        <button id="themeBtn" class="icon" title="Toggle theme" data-i18n-title="title_theme" aria-label="Toggle theme">🌙</button>
         <div class="profile-menu-wrap">
-          <button id="profileBtn" class="icon" title="Profile menu" aria-haspopup="true"
+          <button id="profileBtn" class="icon" title="Profile menu" data-i18n-title="title_profile_menu" aria-label="Profile menu" aria-haspopup="true"
             aria-expanded="false">👤</button>
           <div id="profileDropdown" class="profile-dropdown hidden" role="menu" aria-label="Profile menu">
-            <a href="profile.html" class="menu-item" role="menuitem" data-menu="profile">👤 Profile</a>
-            <a href="travel-routes.html" class="menu-item" role="menuitem" data-menu="travel-routes">🧭 Travel
-              routes</a>
-            <a href="validation.html" class="menu-item" role="menuitem" data-menu="validation">📊 Route Validation</a>
-            <a href="reports.html" class="menu-item" role="menuitem" data-menu="reports">⚠️ Community reports</a>
-            <a href="moderator.html" class="menu-item" role="menuitem" data-menu="moderator">♟ Moderator Console</a>
+            <a href="profile.html" class="menu-item" role="menuitem" data-menu="profile" data-i18n="menu_profile">👤 Profile</a>
+            <a href="travel-routes.html" class="menu-item" role="menuitem" data-menu="travel-routes" data-i18n="menu_tours">🧭 Travel routes</a>
+            <a href="validation.html" class="menu-item" role="menuitem" data-menu="validation" data-i18n="menu_validation">📊 Route Validation</a>
+            <a href="reports.html" class="menu-item" role="menuitem" data-menu="reports" data-i18n="menu_reports">⚠️ Community reports</a>
+            <a href="moderator.html" class="menu-item" role="menuitem" data-menu="moderator" data-i18n="menu_moderator">♟ Moderator Console</a>
             <!-- <a href="admin-login.html" class="menu-item" role="menuitem" data-menu="admin">🔐 Admin Console</a> -->
-            <a href="settings.html" class="menu-item" role="menuitem" data-menu="settings">⚙️ Settings</a>
+            <button type="button" id="replayOnboardingMenuBtn" class="menu-item" role="menuitem" data-i18n="menu_onboarding">🎓 Replay Onboarding</button>
+            <a href="settings.html" class="menu-item" role="menuitem" data-menu="settings" data-i18n="menu_settings">⚙️ Settings</a>
           </div>
         </div>
       </div>
@@ -43,14 +49,14 @@
       <section id="view-routes" class="view active">
         <div class="panel search">
           <div class="row"><span class="pin a">A</span><input id="from" placeholder="Enter start location"
-              aria-label="Start" autocomplete="off"><button id="locBtn" class="chip" title="Use my current location">📍
-              Me</button></div>
-          <button id="swapBtn" class="swap" title="Swap">⇅</button>
+              data-i18n-placeholder="ph_from" aria-label="Start" autocomplete="off"><button id="locBtn" class="chip"
+              title="Use my current location" data-i18n="btn_me">📍 Me</button></div>
+          <button id="swapBtn" class="swap" title="Swap" aria-label="Swap start and destination">⇅</button>
           <div class="row"><span class="pin b">B</span><input id="to" placeholder="Enter destination"
-              aria-label="Destination" autocomplete="off"><button id="clearToBtn" type="button" class="chip"
-              title="Clear destination" aria-label="Clear destination">✕</button></div>
+              data-i18n-placeholder="ph_to" aria-label="Destination" autocomplete="off"><button id="clearToBtn"
+              type="button" class="chip" title="Clear destination" aria-label="Clear destination">✕</button></div>
           <div id="sugList" class="sug hidden" role="listbox"></div>
-          <button id="searchBtn" class="primary">Find safe routes</button>
+          <button id="searchBtn" class="primary" data-i18n="btn_find_routes">Find safe routes</button>
         </div>
         <div id="routeMap" class="map"></div>
         <div id="routeDeck" class="deck"></div>
@@ -61,29 +67,29 @@
       <section id="view-map" class="view">
         <div class="filters">
           <div class="legend" id="zoneFilters">
-            <button class="tog on" data-zone="safe"><i style="background:#22c55e"></i>Safe</button>
-            <button class="tog on" data-zone="caution"><i style="background:#f59e0b"></i>Caution</button>
-            <button class="tog on" data-zone="risk"><i style="background:#ef4444"></i>Risk</button>
+            <button class="tog on" data-zone="safe"><i style="background:#22c55e"></i><span data-i18n="zone_safe">Safe</span></button>
+            <button class="tog on" data-zone="caution"><i style="background:#f59e0b"></i><span data-i18n="zone_caution">Caution</span></button>
+            <button class="tog on" data-zone="risk"><i style="background:#ef4444"></i><span data-i18n="zone_risk">Risk</span></button>
           </div>
           <div class="legend" id="placeFilters">
-            <button class="tog on" data-type="all">All</button>
-            <button class="tog" data-type="police">🚓 Police</button>
-            <button class="tog" data-type="hospital">🏥 Hospitals</button>
-            <button class="tog" data-type="fire">🚒 Fire</button>
+            <button class="tog on" data-type="all" data-i18n="place_all">All</button>
+            <button class="tog" data-type="police" data-i18n="place_police">🚓 Police</button>
+            <button class="tog" data-type="hospital" data-i18n="place_hospital">🏥 Hospitals</button>
+            <button class="tog" data-type="fire" data-i18n="place_fire">🚒 Fire</button>
           </div>
         </div>
         <div id="safetyMap" class="map full">
           <div id="crosshair" class="hidden">📍</div>
         </div>
         <div id="liveTrackBar" class="live-track hidden"></div>
-        <button id="reportBtn" class="fab">⚠️ Report Hazard</button>
+        <button id="reportBtn" class="fab" data-i18n="btn_report_hazard">⚠️ Report Hazard</button>
         <div id="drawer" class="drawer hidden"></div>
       </section>
 
       <!-- SOS -->
       <section id="view-sos" class="view">
         <div class="sos-wrap">
-          <p class="hint">Press and hold for 3 seconds to send an alert</p>
+          <p class="hint" data-i18n="sos_hint">Press and hold for 3 seconds to send an alert</p>
           <div class="sos-holder">
             <svg class="ring" viewBox="0 0 120 120">
               <circle cx="60" cy="60" r="54" id="ringBg" />
@@ -92,33 +98,33 @@
             <button id="sosBtn" aria-label="SOS, press and hold for 3 seconds">SOS</button>
           </div>
           <div class="quick">
-            <a class="qbtn call" href="tel:112">📞 Call 112</a>
-            <button class="qbtn" id="sirenBtn">🔊 Siren</button>
-            <button class="qbtn" id="fakeCallSosBtn" type="button">📱 Fake Call</button>
+            <a class="qbtn call" href="tel:112" data-i18n="sos_call_112">📞 Call 112</a>
+            <button class="qbtn" id="sirenBtn" data-i18n="sos_siren">🔊 Siren</button>
+            <button class="qbtn" id="fakeCallSosBtn" type="button" data-i18n="sos_fake_call">📱 Fake Call</button>
           </div>
         </div>
         <div class="panel">
           <div class="between">
-            <h3>Trusted contacts <small id="contactCount"></small></h3>
-            <label class="switch"><input type="checkbox" id="autoNotify" checked><span></span> Auto-notify</label>
+            <h3><span data-i18n="sos_contacts_title">Trusted contacts</span> <small id="contactCount"></small></h3>
+            <label class="switch"><input type="checkbox" id="autoNotify" checked><span></span> <span data-i18n="sos_auto_notify">Auto-notify</span></label>
           </div>
           <div id="contactList"></div>
           <form id="contactForm" class="cform hidden">
             <input name="name" placeholder="Name" required maxlength="30">
             <input name="phone" placeholder="Phone" required inputmode="tel" maxlength="16">
             <input name="rel" placeholder="Relationship" maxlength="20">
-            <div class="row2"><button type="submit" class="primary">Save</button><button type="button"
-                id="cancelContact" class="ghost">Cancel</button></div>
+            <div class="row2"><button type="submit" class="primary" data-i18n="btn_save">Save</button><button type="button"
+                id="cancelContact" class="ghost" data-i18n="btn_cancel">Cancel</button></div>
           </form>
-          <button id="addContact" class="ghost wide">＋ Add contact</button>
+          <button id="addContact" class="ghost wide" data-i18n="sos_add_contact">＋ Add contact</button>
         </div>
       </section>
     </main>
 
-    <nav class="bottom">
-      <button data-tab="routes" class="active"><span>🧭</span>Safe Routes</button>
-      <button data-tab="map"><span>🗺️</span>Safety Map</button>
-      <button data-tab="sos" class="sosTab"><span>🚨</span>SOS</button>
+    <nav class="bottom" aria-label="Primary navigation">
+      <button data-tab="routes" class="active"><span>🧭</span><span data-i18n="tab_routes">Safe Routes</span></button>
+      <button data-tab="map"><span>🗺️</span><span data-i18n="tab_map">Safety Map</span></button>
+      <button data-tab="sos" class="sosTab"><span>🚨</span><span data-i18n="tab_sos">SOS</span></button>
     </nav>
   </div>
 
@@ -152,30 +158,30 @@
 
   <div id="sosOverlay" class="overlay hidden" role="alertdialog" aria-live="assertive">
     <div id="sosCount" class="count">3</div>
-    <p>Sending alert to your trusted contacts…</p>
-    <button id="cancelSOS" class="cancel">Cancel SOS</button>
+    <p data-i18n="sos_sending">Sending alert to your trusted contacts…</p>
+    <button id="cancelSOS" class="cancel" data-i18n="sos_cancel">Cancel SOS</button>
   </div>
 
   <div id="sosDone" class="overlay hidden">
     <div class="done">
-      <h2>✅ Alert ready</h2>
+      <h2 data-i18n="sos_ready_title">✅ Alert ready</h2>
       <p id="sosCoords" class="hint"></p>
-      <textarea id="sosMsg" readonly rows="5"></textarea>
-      <div class="row2"><button id="shareBtn" class="primary">Share</button><a id="smsBtn" class="ghost linkbtn"
-          href="#">SMS contacts</a></div>
-      <button id="closeSOS" class="ghost wide">I'm safe — close</button>
+      <textarea id="sosMsg" readonly rows="5" aria-label="Emergency message"></textarea>
+      <div class="row2"><button id="shareBtn" class="primary" data-i18n="sos_share">Share</button><a id="smsBtn" class="ghost linkbtn"
+          href="#" data-i18n="sos_sms">SMS contacts</a></div>
+      <button id="closeSOS" class="ghost wide" data-i18n="sos_close">I'm safe — close</button>
     </div>
   </div>
 
   <!-- R1: Check-In Prompt Sheet -->
   <div id="checkinSheet" class="sheet hidden" role="dialog" aria-modal="true">
     <div class="sheet-body checkin-body">
-      <h3>⏰ Safety Check-In</h3>
-      <p id="checkinPromptMsg" class="hint">Are you safe? Please check in before the timer runs out.</p>
+      <h3 data-i18n="checkin_title">⏰ Safety Check-In</h3>
+      <p id="checkinPromptMsg" class="hint" data-i18n="checkin_msg">Are you safe? Please check in before the timer runs out.</p>
       <div id="checkinBigTimer" class="checkin-big">00:30</div>
       <div class="row2">
-        <button id="checkinSafeBtn" type="button" class="primary ok-btn">✅ I'm Safe</button>
-        <button id="checkinSosBtn" type="button" class="s-confirm-del">🚨 Send SOS</button>
+        <button id="checkinSafeBtn" type="button" class="primary ok-btn" data-i18n="btn_im_safe">✅ I'm Safe</button>
+        <button id="checkinSosBtn" type="button" class="s-confirm-del" data-i18n="btn_send_sos">🚨 Send SOS</button>
       </div>
     </div>
   </div>
@@ -205,12 +211,12 @@
   <!-- R1: Auto-Arrival Summary Overlay -->
   <div id="arrivedOverlay" class="overlay hidden" role="dialog" aria-modal="true">
     <div class="done arrived-done">
-      <h2>🎉 Arrived Safely!</h2>
+      <h2 data-i18n="msg_arrived_title">🎉 Arrived Safely!</h2>
       <p id="arrivedMsg" class="hint">You reached within 50 m of your destination. Your trusted contacts have been
         notified.</p>
       <div class="row2">
-        <a id="arrivedTrackLink" href="track.html" class="ghost linkbtn">View Tracker</a>
-        <button id="closeArrivedBtn" type="button" class="primary">Done</button>
+        <a id="arrivedTrackLink" href="track.html" class="ghost linkbtn" data-i18n="btn_view_tracker">View Tracker</a>
+        <button id="closeArrivedBtn" type="button" class="primary" data-i18n="btn_done">Done</button>
       </div>
     </div>
   </div>
@@ -219,50 +225,79 @@
   <div id="scoreInfoModal" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="scoreInfoTitle">
     <div class="sheet-body score-info-body">
       <div class="between">
-        <h3 id="scoreInfoTitle">How this score works</h3>
+        <h3 id="scoreInfoTitle" data-i18n="score_info_title">How this score works</h3>
         <button id="closeScoreInfo" type="button" class="icon" aria-label="Close">✕</button>
       </div>
-      <p class="hint">Each road segment is scored individually using real OpenStreetMap data, community reports, and
+      <p class="hint" data-i18n="score_info_intro">Each road segment is scored individually using real OpenStreetMap data, community reports, and
         estimated arrival time.</p>
 
       <div class="si-grid">
-        <div class="si-item"><strong>💡 Street Lighting (L)</strong><span>Reads OSM <code>lit=yes</code> (100),
-            <code>lit=no</code> (0), or missing (50, reduces confidence).</span></div>
-        <div class="si-item"><strong>🏪 Open Shops &amp; POIs (P)</strong><span>Counts shops, restaurants, pharmacies
-            &amp; public places open at your estimated arrival time via <code>opening_hours</code>.</span></div>
-        <div class="si-item"><strong>🚓 Police Proximity (Pol)</strong><span>Uses distance from OSM
-            <code>amenity=police</code> stations (closer = higher score).</span></div>
-        <div class="si-item"><strong>⚠️ Community Hazards (H)</strong><span>Uses approved reports weighted by severity,
-            confirmations, distance &amp; time decay (ignores rejected/removed).</span></div>
+        <div class="si-item"><strong data-i18n="si_lighting_title">💡 Street Lighting (L)</strong><span data-i18n="si_lighting_desc">Reads OSM lit=yes (100), lit=no (0), or missing (50, reduces confidence).</span></div>
+        <div class="si-item"><strong data-i18n="si_poi_title">🏪 Open Shops &amp; POIs (P)</strong><span data-i18n="si_poi_desc">Counts shops, restaurants, pharmacies &amp; public places open at your estimated arrival time via opening_hours.</span></div>
+        <div class="si-item"><strong data-i18n="si_police_title">🚓 Police Proximity (Pol)</strong><span data-i18n="si_police_desc">Uses distance from OSM amenity=police stations (closer = higher score).</span></div>
+        <div class="si-item"><strong data-i18n="si_hazard_title">⚠️ Community Hazards (H)</strong><span data-i18n="si_hazard_desc">Uses approved reports weighted by severity, confirmations, distance &amp; time decay (ignores rejected/removed).</span></div>
       </div>
 
       <div class="si-formulas">
         <div class="si-formula">
-          <strong>🌙 Night (6 PM – 6 AM)</strong>
+          <strong data-i18n="si_night_title">🌙 Night (6 PM – 6 AM)</strong>
           <code>clamp((0.40 × L) + (0.25 × P) + (0.20 × Pol) − (0.15 × H), 0, 100)</code>
-          <span class="hint">Max theoretical score: <b>85</b></span>
+          <span class="hint" data-i18n="si_night_max">Max theoretical score: 85</span>
         </div>
         <div class="si-formula">
-          <strong>☀️ Day (6 AM – 6 PM)</strong>
+          <strong data-i18n="si_day_title">☀️ Day (6 AM – 6 PM)</strong>
           <code>clamp((0.15 × L) + (0.40 × P) + (0.25 × Pol) − (0.20 × H), 0, 100)</code>
-          <span class="hint">Max theoretical score: <b>80</b></span>
+          <span class="hint" data-i18n="si_day_max">Max theoretical score: 80</span>
         </div>
       </div>
 
       <div class="si-legend">
-        <span><i style="background:#16a34a"></i>Green (70–100)</span>
-        <span><i style="background:#eab308"></i>Yellow (40–69)</span>
-        <span><i style="background:#ef4444"></i>Red (0–39)</span>
+        <span><i style="background:#16a34a"></i><span data-i18n="si_green">Green (70–100)</span></span>
+        <span><i style="background:#eab308"></i><span data-i18n="si_yellow">Yellow (40–69)</span></span>
+        <span><i style="background:#ef4444"></i><span data-i18n="si_red">Red (0–39)</span></span>
       </div>
 
-      <p class="si-disclaimer">Safety scores are estimates based on available geographical data and community reports.
+      <p class="si-disclaimer" data-i18n="si_disclaimer">Safety scores are estimates based on available geographical data and community reports.
         They do not guarantee personal safety. Missing geographical information may reduce score confidence.</p>
-      <button id="doneScoreInfo" type="button" class="primary wide">Got it</button>
+      <button id="doneScoreInfo" type="button" class="primary wide" data-i18n="btn_got_it">Got it</button>
+    </div>
+  </div>
+
+  <!-- R5: First-Run 5-Step Onboarding Modal -->
+  <div id="onboardingModal" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="obTitle">
+    <div class="sheet-body ob-body">
+      <div class="between">
+        <span id="obStepLabel" class="ob-step-pill">Step 1 of 5</span>
+        <button id="obSkipBtn" type="button" class="ghost ob-skip" data-i18n="ob_skip">Skip</button>
+      </div>
+      <div id="obIcon" class="ob-icon" aria-hidden="true">🛡️</div>
+      <h3 id="obTitle">Welcome to SafeGuard</h3>
+      <p id="obDesc" class="hint">Choose your preferred language and turn on Voice Readout for hands-free spoken alerts while walking alone.</p>
+
+      <div id="obLangBox" class="ob-lang-box">
+        <div class="ob-lang-row" role="group" aria-label="Choose language">
+          <button type="button" class="lang-btn active" data-lang-btn="en" aria-pressed="true">English</button>
+          <button type="button" class="lang-btn" data-lang-btn="te" aria-pressed="false">తెలుగు</button>
+          <button type="button" class="lang-btn" data-lang-btn="hi" aria-pressed="false">हिन्दी</button>
+        </div>
+        <label class="between ob-voice-row">
+          <span data-i18n="set_voice">Voice readout (Text-to-Speech)</span>
+          <span class="switch"><input type="checkbox" id="obVoiceChk" checked><span></span></span>
+        </label>
+      </div>
+
+      <div class="ob-dots" id="obDots" aria-hidden="true"></div>
+      <button id="obSpeakBtn" type="button" class="ghost wide" data-i18n="ob_listen">🔊 Listen</button>
+      <div class="row2">
+        <button id="obBackBtn" type="button" class="ghost" data-i18n="ob_back">◀ Back</button>
+        <button id="obNextBtn" type="button" class="primary" data-i18n="ob_next">Next ▶</button>
+      </div>
     </div>
   </div>
 
   <div id="toast" class="toast hidden"></div>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="i18n.js"></script>
   <script src="../Backend/app.js"></script>
 </body>
 
