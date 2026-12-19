@@ -1109,10 +1109,11 @@ const DEVIATION_LIMIT_M = 200;
 const ARRIVAL_RADIUS_M = 50;
 const CHECKIN_INTERVAL_SEC = 120;
 const CHECKIN_WARN_SEC = 30;
+const LOCATION_SYNC_INTERVAL_MS = 15000;
 
 let liveWatchId = null, followLive = true, liveAccuracyCircle = null;
 let activeTravelRouteId = null, activeJourneyId = null, activeJourneyRoute = null;
-let liveRecordedPath = [], lastPathPushAt = 0;
+let liveRecordedPath = [], lastPathPushAt = 0, locationSyncTimer = null;
 let checkinTimer = null, checkinRemainingSec = CHECKIN_INTERVAL_SEC;
 let deviationAlerted = false, missedCheckinAlerted = false, arrivalHandled = false;
 let lastDeviationM = 0, lastDistToDestM = 0;
@@ -1481,6 +1482,18 @@ function clearActiveJourneyState() {
 }
 
 function startGpsWatch() {
+  clearInterval(locationSyncTimer);
+  locationSyncTimer = setInterval(() => {
+    if (!activeJourneyRoute || !activeJourneyId || arrivalHandled) return;
+    postJourney(`/${activeJourneyId}/location`, {
+      latitude: state.user.pos[0],
+      longitude: state.user.pos[1],
+      accuracy_m: 0,
+      deviation_m: Math.round(lastDeviationM),
+      distance_to_dest_m: Math.round(lastDistToDestM)
+    });
+  }, LOCATION_SYNC_INTERVAL_MS);
+
   if (!navigator.geolocation) {
     const meta = $('#liveTrackMeta');
     if (meta) meta.textContent = 'Geolocation unavailable — use Demo controls';
@@ -1569,6 +1582,8 @@ function stopLiveNavigation(silent = false) {
   liveWatchId = null;
   clearInterval(checkinTimer);
   checkinTimer = null;
+  clearInterval(locationSyncTimer);
+  locationSyncTimer = null;
   followLive = true;
   $('#checkinSheet').classList.add('hidden');
   if (!silent && activeJourneyId && !arrivalHandled) {

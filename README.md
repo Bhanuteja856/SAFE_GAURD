@@ -112,8 +112,23 @@ Open **Route Validation** from the profile menu (`frontend/validation.html`) to 
 
 ---
 
-## Setup Instructions
+## Setup Instructions (One-Command & Manual)
 
+### Option A: One-Command Setup (Windows / Linux / macOS)
+- **Windows PowerShell**:
+  ```powershell
+  .\start.ps1
+  ```
+- **Linux / macOS**:
+  ```bash
+  chmod +x start.sh && ./start.sh
+  ```
+- **Docker Compose**:
+  ```powershell
+  docker compose up --build
+  ```
+
+### Option B: Manual Setup
 1. Install backend dependencies:
    ```powershell
    cd Backend
@@ -123,7 +138,9 @@ Open **Route Validation** from the profile menu (`frontend/validation.html`) to 
    ```env
    PORT=5000
    MONGO_URI=<your-mongodb-atlas-uri>
-   AUTH_SECRET=<optional-hmac-secret>
+   AUTH_SECRET=<random-hmac-secret>
+   ADMIN_SETUP_KEY=<random-64-char-hex-key>
+   MODERATOR_KEY=<optional-moderator-key>
    ```
 3. Start the server:
    ```powershell
@@ -160,16 +177,32 @@ Open **Route Validation** from the profile menu (`frontend/validation.html`) to 
 
 ---
 
-## Automated Testing
+## Automated Testing & Performance (NFR)
 
-Run the R2 unit test suite (uses Node's built-in `node:test` with mocked Overpass API calls):
+Run the full unit + end-to-end integration test suite with one command:
 
 ```powershell
 cd Backend
 npm test
 ```
 
-Covers: day formula, night formula, clamping, lighting normalization, POI `opening_hours`, police proximity, community hazard decay/filtering, segment scoring, length-weighted route aggregation, safest route selection, Pearson correlation, and missing geographical data.
+Run with built-in Node code coverage report (target `≥ 60%`):
+
+```powershell
+cd Backend
+npm run test:coverage
+```
+
+Run the route-scoring performance benchmark (verifies `< 3000 ms` target):
+
+```powershell
+cd Backend
+npm run perf
+```
+
+- **Unit tests (`tests/r2.test.js`)**: Day/night formulas, clamping, lighting normalization, POI `opening_hours`, police proximity, hazard decay/filtering, segment scoring, length-weighted route aggregation, safest route selection, Pearson correlation, and missing geographical data.
+- **Integration test (`tests/integration.test.js`)**: Walks end-to-end through user/moderator/admin signup, 3-route scoring under 3s, report submission & moderation (`-5` trust score), RBAC `403` checks, rate limiter `429`, audit log verification, and 20-route Pearson correlation.
+- **Live location sync**: Pushes GPS updates on movement (`≥ 25 m`) and via a guaranteed **15-second** heartbeat interval during active journeys.
 
 ---
 
