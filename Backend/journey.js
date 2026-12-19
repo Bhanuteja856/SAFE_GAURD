@@ -35,6 +35,11 @@ const alertSchema = new mongoose.Schema(
 
 const journeySchema = new mongoose.Schema(
     {
+        owner_id: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Profile",
+            index: true
+        },
         user_name: { type: String, default: "SafeGuard User", trim: true },
         route_name: { type: String, default: "Safest", trim: true },
         travel_route_id: { type: mongoose.Schema.Types.ObjectId, ref: "TravelRoute" },

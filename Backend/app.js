@@ -59,12 +59,23 @@ const tiles = () => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png'
 
 /* ---------- theme / settings / tabs ---------- */
 const PROFILE_KEY = 'safeguard_profile_v1';
+const TOKEN_KEY = 'safeguard_auth_token';
 const THEME_KEY = 'safeguard_theme';
 const API_BASE = (window.location.protocol === 'file:' || window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') && window.location.port !== '5000'
   ? `http://${window.location.hostname || '127.0.0.1'}:5000/api`
   : `${window.location.origin}/api`;
 
+function getAuthToken() {
+  try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; }
+}
+
+function authHeaders(extra = {}) {
+  const token = getAuthToken();
+  return token ? { ...extra, Authorization: `Bearer ${token}` } : { ...extra };
+}
+
 function loadSharedProfile() {
+  if (!getAuthToken()) return null;
   try {
     const raw = localStorage.getItem(PROFILE_KEY);
     if (!raw) return null;
@@ -76,15 +87,17 @@ function loadSharedProfile() {
 }
 
 function saveSharedContacts() {
+  if (!getAuthToken()) return;
   try {
     const raw = localStorage.getItem(PROFILE_KEY);
-    const p = raw ? JSON.parse(raw) : { name: 'Ananya Rao', phone: '+91 98765 43210', mail: 'ananya.rao@safeguard.in', avatar: '' };
+    if (!raw) return;
+    const p = JSON.parse(raw);
     p.sos = state.contacts;
     localStorage.setItem(PROFILE_KEY, JSON.stringify(p));
     if (p._id) {
       fetch(`${API_BASE}/profiles/${p._id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           sos_details: state.contacts.map(s => ({
             name: s.name,
@@ -98,14 +111,21 @@ function saveSharedContacts() {
 }
 
 async function syncProfileFromDB() {
+  if (!getAuthToken()) return;
   try {
-    const res = await fetch(`${API_BASE}/profiles`);
+    const res = await fetch(`${API_BASE}/auth/me`, { headers: authHeaders() });
+    if (res.status === 401) {
+      try {
+        localStorage.removeItem(TOKEN_KEY);
+        localStorage.removeItem(PROFILE_KEY);
+        localStorage.removeItem('safeguard_tours_v1');
+      } catch { }
+      return;
+    }
     if (!res.ok) return;
-    const list = await res.json();
-    if (!Array.isArray(list) || !list.length) return;
-    const cached = loadSharedProfile();
-    const doc = (cached?._id && list.find(p => p._id === cached._id)) || list[0];
-    if (!doc) return;
+    const json = await res.json();
+    const doc = json?.data;
+    if (!doc || !doc._id) return;
     const synced = {
       _id: doc._id,
       name: doc.profile_name,
@@ -706,10 +726,11 @@ function buildTravelRoutePayload(r, status) {
 }
 
 async function saveTravelRouteToDB(payload) {
+  if (!getAuthToken()) return null;
   try {
     const res = await fetch(`${API_BASE}/travelroutes`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(payload)
     });
     if (!res.ok) return null;
@@ -721,11 +742,11 @@ async function saveTravelRouteToDB(payload) {
 }
 
 async function updateTravelRouteInDB(id, patch) {
-  if (!id) return;
+  if (!id || !getAuthToken()) return;
   try {
     await fetch(`${API_BASE}/travelroutes/${id}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(patch)
     });
   } catch { }
@@ -735,7 +756,7 @@ async function postJourney(path, body = {}) {
   try {
     const res = await fetch(`${API_BASE}/journeys${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(body)
     });
     if (!res.ok) return null;

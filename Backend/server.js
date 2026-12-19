@@ -4,10 +4,74 @@ const mongoose = require("mongoose");
 const cors = require("cors");
 const path = require("path");
 const dns = require("dns");
+const crypto = require("crypto");
 const Profile = require("./profile");
 const TravelRoute = require("./travelroutes");
 const Journey = require("./journey");
 require("dotenv").config({ path: path.join(__dirname, ".env") });
+
+/* ---------- AUTH HELPERS (built-in crypto, zero extra deps) ---------- */
+function getAuthSecret() {
+    if (process.env.AUTH_SECRET) return process.env.AUTH_SECRET;
+    return crypto.createHash("sha256").update(process.env.MONGO_URI || "safeguard-local-secret").digest("hex");
+}
+
+function hashPassword(password) {
+    const salt = crypto.randomBytes(16).toString("hex");
+    const derived = crypto.scryptSync(String(password), salt, 64).toString("hex");
+    return `${salt}:${derived}`;
+}
+
+function verifyPassword(password, storedHash) {
+    if (!storedHash || !storedHash.includes(":")) return false;
+    const [salt, keyHex] = storedHash.split(":");
+    const derived = crypto.scryptSync(String(password), salt, 64);
+    const keyBuf = Buffer.from(keyHex, "hex");
+    if (derived.length !== keyBuf.length) return false;
+    return crypto.timingSafeEqual(derived, keyBuf);
+}
+
+function signToken(userId) {
+    const payload = Buffer.from(JSON.stringify({ uid: String(userId), iat: Date.now() })).toString("base64url");
+    const sig = crypto.createHmac("sha256", getAuthSecret()).update(payload).digest("base64url");
+    return `${payload}.${sig}`;
+}
+
+function verifyToken(token) {
+    if (!token || !token.includes(".")) return null;
+    const [payload, sig] = token.split(".");
+    const expected = crypto.createHmac("sha256", getAuthSecret()).update(payload).digest("base64url");
+    const sigBuf = Buffer.from(sig || "");
+    const expBuf = Buffer.from(expected);
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
+    try {
+        return JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    } catch {
+        return null;
+    }
+}
+
+function getBearerUserId(req) {
+    const auth = req.headers.authorization || "";
+    if (!auth.startsWith("Bearer ")) return null;
+    const decoded = verifyToken(auth.slice(7).trim());
+    return decoded?.uid || null;
+}
+
+function requireAuth(req, res, next) {
+    const uid = getBearerUserId(req);
+    if (!uid) {
+        return res.status(401).json({ success: false, message: "Please sign in to continue" });
+    }
+    req.userId = uid;
+    next();
+}
+
+function sanitizeProfile(doc) {
+    const obj = doc.toObject ? doc.toObject() : { ...doc };
+    delete obj.password_hash;
+    return obj;
+}
 
 // Work around Node.js defaulting to loopback DNS (127.0.0.1) on Windows,
 // which causes querySrv ECONNREFUSED for mongodb+srv:// URIs.
@@ -149,16 +213,106 @@ app.delete("/api/reports/:id", async (req, res) => {
     }
 });
 
-// Create a profile
+/* ---------- AUTH ROUTES ---------- */
+app.post("/api/auth/signup", async (req, res) => {
+    try {
+        const profile_name = String(req.body.profile_name || req.body.name || "").trim();
+        const contact_no = String(req.body.contact_no || req.body.phone || "").trim();
+        const mail = String(req.body.mail || req.body.email || "").trim().toLowerCase();
+        const password = String(req.body.password || "");
+
+        if (!profile_name || !contact_no || !mail || !password) {
+            return res.status(400).json({ success: false, message: "Name, contact number, email, and password are required" });
+        }
+        if (password.length < 6) {
+            return res.status(400).json({ success: false, message: "Password must be at least 6 characters" });
+        }
+
+        const existing = await Profile.findOne({ mail });
+        if (existing) {
+            return res.status(409).json({ success: false, message: "An account with this email already exists. Please sign in." });
+        }
+
+        const profile = new Profile({
+            profile_name,
+            contact_no,
+            mail,
+            profile_image: "",
+            password_hash: hashPassword(password),
+            sos_details: []
+        });
+        const saved = await profile.save();
+        const token = signToken(saved._id);
+        res.status(201).json({
+            success: true,
+            message: "Account created successfully",
+            token,
+            data: sanitizeProfile(saved)
+        });
+    } catch (error) {
+        const status = error.code === 11000 ? 409 : 400;
+        const message = error.code === 11000 ? "An account with this email already exists" : error.message;
+        res.status(status).json({ success: false, message });
+    }
+});
+
+app.post("/api/auth/signin", async (req, res) => {
+    try {
+        const mail = String(req.body.mail || req.body.email || "").trim().toLowerCase();
+        const password = String(req.body.password || "");
+        if (!mail || !password) {
+            return res.status(400).json({ success: false, message: "Email and password are required" });
+        }
+        const profile = await Profile.findOne({ mail }).select("+password_hash");
+        if (!profile) {
+            return res.status(401).json({ success: false, message: "No account found with this email" });
+        }
+        // Allow legacy accounts created before passwords existed to claim/set password on first sign-in? Better: require password match cleanly.
+        if (!profile.password_hash) {
+            return res.status(401).json({ success: false, message: "This older account has no password. Please sign up with a new email." });
+        }
+        if (!verifyPassword(password, profile.password_hash)) {
+            return res.status(401).json({ success: false, message: "Incorrect password" });
+        }
+        const token = signToken(profile._id);
+        res.json({
+            success: true,
+            message: "Signed in successfully",
+            token,
+            data: sanitizeProfile(profile)
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+app.get("/api/auth/me", requireAuth, async (req, res) => {
+    try {
+        const profile = await Profile.findById(req.userId);
+        if (!profile) {
+            return res.status(404).json({ success: false, message: "Account not found" });
+        }
+        res.json({ success: true, data: sanitizeProfile(profile) });
+    } catch (error) {
+        res.status(400).json({ success: false, message: error.message });
+    }
+});
+
+// Create a profile (legacy compatibility)
 app.post("/api/profiles", async (req, res) => {
     try {
-        const profile = new Profile(req.body);
+        const body = { ...req.body };
+        if (body.password) {
+            body.password_hash = hashPassword(body.password);
+            delete body.password;
+        }
+        const profile = new Profile(body);
         const savedProfile = await profile.save();
 
         res.status(201).json({
             success: true,
             message: "Profile saved successfully",
-            data: savedProfile
+            data: sanitizeProfile(savedProfile)
         });
     } catch (error) {
         const status = error.code === 11000 ? 409 : 400;
@@ -174,37 +328,46 @@ app.post("/api/profiles", async (req, res) => {
     }
 });
 
-// Get all profiles
-app.get("/api/profiles", async (req, res) => {
+// Get the signed-in user's profile only (no cross-user leak)
+app.get("/api/profiles", requireAuth, async (req, res) => {
     try {
-        const profiles = await Profile.find().sort({ createdAt: -1 });
-        res.json(profiles);
+        const profile = await Profile.findById(req.userId);
+        res.json(profile ? [sanitizeProfile(profile)] : []);
     } catch (error) {
         res.status(500).json({ message: error.message });
     }
 });
 
-// Get a profile by ID
-app.get("/api/profiles/:id", async (req, res) => {
+// Get a profile by ID (own profile only)
+app.get("/api/profiles/:id", requireAuth, async (req, res) => {
     try {
+        if (String(req.params.id) !== String(req.userId)) {
+            return res.status(403).json({ message: "Forbidden" });
+        }
         const profile = await Profile.findById(req.params.id);
 
         if (!profile) {
             return res.status(404).json({ message: "Profile not found" });
         }
 
-        res.json(profile);
+        res.json(sanitizeProfile(profile));
     } catch (error) {
         res.status(400).json({ message: error.message });
     }
 });
 
-// Update a profile by ID
-app.put("/api/profiles/:id", async (req, res) => {
+// Update a profile by ID (own profile only)
+app.put("/api/profiles/:id", requireAuth, async (req, res) => {
     try {
+        if (String(req.params.id) !== String(req.userId)) {
+            return res.status(403).json({ message: "Forbidden" });
+        }
+        const update = { ...req.body };
+        delete update.password_hash;
+        delete update._id;
         const updated = await Profile.findByIdAndUpdate(
             req.params.id,
-            req.body,
+            update,
             { returnDocument: "after", runValidators: true }
         );
 
@@ -215,7 +378,7 @@ app.put("/api/profiles/:id", async (req, res) => {
         res.json({
             success: true,
             message: "Profile updated successfully",
-            data: updated
+            data: sanitizeProfile(updated)
         });
     } catch (error) {
         const status = error.code === 11000 ? 409 : 400;
@@ -231,14 +394,20 @@ app.put("/api/profiles/:id", async (req, res) => {
     }
 });
 
-// Delete a profile by ID
-app.delete("/api/profiles/:id", async (req, res) => {
+// Delete a profile by ID (own account + own routes/journeys)
+app.delete("/api/profiles/:id", requireAuth, async (req, res) => {
     try {
+        if (String(req.params.id) !== String(req.userId)) {
+            return res.status(403).json({ message: "Forbidden" });
+        }
         const deleted = await Profile.findByIdAndDelete(req.params.id);
 
         if (!deleted) {
             return res.status(404).json({ message: "Profile not found" });
         }
+
+        await TravelRoute.deleteMany({ owner_id: req.userId });
+        await Journey.deleteMany({ owner_id: req.userId });
 
         res.json({ message: "Profile deleted successfully" });
     } catch (error) {
@@ -246,10 +415,10 @@ app.delete("/api/profiles/:id", async (req, res) => {
     }
 });
 
-// Save a travel route
-app.post("/api/travelroutes", async (req, res) => {
+// Save a travel route (scoped to signed-in user)
+app.post("/api/travelroutes", requireAuth, async (req, res) => {
     try {
-        const travelRoute = new TravelRoute(req.body);
+        const travelRoute = new TravelRoute({ ...req.body, owner_id: req.userId });
         const savedRoute = await travelRoute.save();
 
         res.status(201).json({
@@ -265,20 +434,20 @@ app.post("/api/travelroutes", async (req, res) => {
     }
 });
 
-// Get all travel routes
-app.get("/api/travelroutes", async (req, res) => {
+// Get signed-in user's travel routes only
+app.get("/api/travelroutes", requireAuth, async (req, res) => {
     try {
-        const routes = await TravelRoute.find().sort({ date: -1, createdAt: -1 });
+        const routes = await TravelRoute.find({ owner_id: req.userId }).sort({ date: -1, createdAt: -1 });
         res.json(routes);
     } catch (error) {
         res.status(500).json({ message: error.message });
     }
 });
 
-// Get a travel route by ID
-app.get("/api/travelroutes/:id", async (req, res) => {
+// Get a travel route by ID (own only)
+app.get("/api/travelroutes/:id", requireAuth, async (req, res) => {
     try {
-        const route = await TravelRoute.findById(req.params.id);
+        const route = await TravelRoute.findOne({ _id: req.params.id, owner_id: req.userId });
 
         if (!route) {
             return res.status(404).json({ message: "Travel route not found" });
@@ -290,12 +459,14 @@ app.get("/api/travelroutes/:id", async (req, res) => {
     }
 });
 
-// Update a travel route by ID
-app.put("/api/travelroutes/:id", async (req, res) => {
+// Update a travel route by ID (own only)
+app.put("/api/travelroutes/:id", requireAuth, async (req, res) => {
     try {
-        const updated = await TravelRoute.findByIdAndUpdate(
-            req.params.id,
-            req.body,
+        const body = { ...req.body };
+        delete body.owner_id;
+        const updated = await TravelRoute.findOneAndUpdate(
+            { _id: req.params.id, owner_id: req.userId },
+            body,
             { returnDocument: "after", runValidators: true }
         );
 
@@ -316,20 +487,20 @@ app.put("/api/travelroutes/:id", async (req, res) => {
     }
 });
 
-// Delete all travel routes
-app.delete("/api/travelroutes", async (req, res) => {
+// Delete all travel routes for signed-in user
+app.delete("/api/travelroutes", requireAuth, async (req, res) => {
     try {
-        await TravelRoute.deleteMany({});
+        await TravelRoute.deleteMany({ owner_id: req.userId });
         res.json({ success: true, message: "All travel routes deleted successfully" });
     } catch (error) {
         res.status(500).json({ message: error.message });
     }
 });
 
-// Delete a travel route by ID
-app.delete("/api/travelroutes/:id", async (req, res) => {
+// Delete a travel route by ID (own only)
+app.delete("/api/travelroutes/:id", requireAuth, async (req, res) => {
     try {
-        const deleted = await TravelRoute.findByIdAndDelete(req.params.id);
+        const deleted = await TravelRoute.findOneAndDelete({ _id: req.params.id, owner_id: req.userId });
 
         if (!deleted) {
             return res.status(404).json({ message: "Travel route not found" });
@@ -344,9 +515,11 @@ app.delete("/api/travelroutes/:id", async (req, res) => {
 /* ---------- R1: LIVE JOURNEYS ---------- */
 app.post("/api/journeys", async (req, res) => {
     try {
+        const uid = getBearerUserId(req);
         const interval = Math.max(15, Number(req.body.checkin_interval_sec) || 120);
         const now = new Date();
         const journey = new Journey({
+            owner_id: uid || undefined,
             user_name: req.body.user_name || "SafeGuard User",
             route_name: req.body.route_name || "Safest",
             travel_route_id: req.body.travel_route_id || undefined,

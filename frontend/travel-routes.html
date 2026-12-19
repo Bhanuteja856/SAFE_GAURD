@@ -77,6 +77,12 @@
     } catch { }
 
     const TOURS_KEY = 'safeguard_tours_v1';
+    const TOKEN_KEY = 'safeguard_auth_token';
+    const getToken = () => { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; } };
+    const authHeaders = (extra = {}) => {
+      const token = getToken();
+      return token ? { ...extra, Authorization: `Bearer ${token}` } : { ...extra };
+    };
     const samplePayloads = [
       {
         from: { name: 'MG Road Metro, Bengaluru', latitude: 12.9756, longitude: 77.6068 },
@@ -152,16 +158,36 @@
       }
     }
 
-    let tours = loadCachedTours();
+    let tours = getToken() ? loadCachedTours() : [];
     let expandedId = tours[0]?.id || null;
 
     const saveToursCache = () => {
-      try { localStorage.setItem(TOURS_KEY, JSON.stringify(tours)); } catch { }
+      try {
+        if (getToken()) localStorage.setItem(TOURS_KEY, JSON.stringify(tours));
+        else localStorage.removeItem(TOURS_KEY);
+      } catch { }
     };
 
     async function fetchToursFromDB() {
+      if (!getToken()) {
+        tours = [];
+        expandedId = null;
+        saveToursCache();
+        renderTours();
+        return;
+      }
       try {
-        const res = await fetch(`${API_BASE}/travelroutes`);
+        const res = await fetch(`${API_BASE}/travelroutes`, { headers: authHeaders() });
+        if (res.status === 401) {
+          tours = [];
+          expandedId = null;
+          try {
+            localStorage.removeItem(TOKEN_KEY);
+            localStorage.removeItem(TOURS_KEY);
+          } catch { }
+          renderTours();
+          return;
+        }
         if (!res.ok) return;
         const list = await res.json();
         if (!Array.isArray(list)) return;
@@ -175,13 +201,24 @@
     const scoreBadgeClass = s => s >= 85 ? 'g' : s >= 70 ? 'y' : 'o';
 
     function renderTours() {
+      const signedIn = Boolean(getToken());
       const count = tours.length;
       const avg = count ? Math.round(tours.reduce((sum, t) => sum + Number(t.score || 0), 0) / count) : 0;
 
-      $('#totalTours').textContent = count;
-      $('#avgScore').textContent = count ? `${avg}/100` : '—';
-      $('#clearTopBtn').disabled = !count;
-      $('#clearBottomBtn').classList.toggle('hidden', !count);
+      $('#totalTours').textContent = signedIn ? count : '—';
+      $('#avgScore').textContent = signedIn && count ? `${avg}/100` : '—';
+      $('#clearTopBtn').disabled = !signedIn || !count;
+      $('#clearBottomBtn').classList.toggle('hidden', !signedIn || !count);
+
+      if (!signedIn) {
+        $('#toursList').innerHTML = `
+          <div class="pcard t-empty">
+            <p class="hint">Sign in from your Profile page to view and save your own travel route tracks.</p>
+            <a href="profile.html" class="primary linkbtn">Sign In / Sign Up</a>
+          </div>
+        `;
+        return;
+      }
 
       if (!count) {
         $('#toursList').innerHTML = `
@@ -196,7 +233,7 @@
             for (const item of samplePayloads) {
               const res = await fetch(`${API_BASE}/travelroutes`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: authHeaders({ 'Content-Type': 'application/json' }),
                 body: JSON.stringify(item)
               });
               if (res.ok) {
@@ -306,7 +343,7 @@
       saveToursCache();
       renderTours();
       try {
-        const res = await fetch(`${API_BASE}/travelroutes`, { method: 'DELETE' });
+        const res = await fetch(`${API_BASE}/travelroutes`, { method: 'DELETE', headers: authHeaders() });
         toast(res.ok ? 'All tours cleared from database' : 'All tours cleared locally');
       } catch {
         toast('All tours cleared locally');

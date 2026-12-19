@@ -127,16 +127,17 @@
       const apiBase = (window.location.protocol === 'file:' || window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') && window.location.port !== '5000'
         ? `http://${window.location.hostname || '127.0.0.1'}:5000/api`
         : `${window.location.origin}/api`;
+      const token = (() => { try { return localStorage.getItem('safeguard_auth_token') || ''; } catch { return ''; } })();
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
       try {
         const raw = localStorage.getItem('safeguard_profile_v1');
         const p = raw ? JSON.parse(raw) : null;
-        if (p && p._id) {
-          await fetch(`${apiBase}/profiles/${p._id}`, { method: 'DELETE' });
+        if (p && p._id && token) {
+          await fetch(`${apiBase}/profiles/${p._id}`, { method: 'DELETE', headers });
         }
-        await fetch(`${apiBase}/travelroutes`, { method: 'DELETE' });
       } catch { }
       try {
-        ['safeguard_profile_v1', 'safeguard_tours_v1', THEME_KEY, SAVER_KEY, HC_KEY].forEach(k => localStorage.removeItem(k));
+        ['safeguard_auth_token', 'safeguard_profile_v1', 'safeguard_tours_v1', THEME_KEY, SAVER_KEY, HC_KEY].forEach(k => localStorage.removeItem(k));
       } catch { }
       $('#deleteSheet').classList.add('hidden');
       toast('Account deleted');

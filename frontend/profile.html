@@ -19,89 +19,148 @@
         </svg>
       </a>
       <h1 class="profile-title">Profile</h1>
-      <button id="editProfileBtn" type="button" class="edit-pill">Edit</button>
+      <button id="editProfileBtn" type="button" class="edit-pill hidden">Edit</button>
     </header>
 
     <main class="profile-main">
-      <!-- Avatar + Name -->
-      <section class="pcard pcard-hero">
-        <div class="p-avatar-wrap">
-          <div id="avatarCircle" class="p-avatar">
-            <img id="avatarImg" class="hidden" alt="Profile photo">
-            <svg id="avatarPlaceholder" viewBox="0 0 24 24" width="54" height="54" fill="currentColor"
-              aria-hidden="true">
-              <circle cx="12" cy="8" r="4" />
-              <path d="M4 20c0-3.8 3.6-6.5 8-6.5s8 2.7 8 6.5z" />
-            </svg>
-          </div>
-          <label for="avatarInput" class="p-cam" title="Change profile photo" aria-label="Change profile photo">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round">
-              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-              <circle cx="12" cy="13" r="4" />
-            </svg>
+      <!-- SIGNED-OUT / NEW DEVICE AUTH VIEW -->
+      <section id="authView" class="pcard auth-card" aria-label="Sign in or create account">
+        <div class="auth-head">
+          <div class="auth-icon" aria-hidden="true">🛡️</div>
+          <h2 id="authTitle">Welcome to SafeGuard</h2>
+          <p id="authSub" class="hint">Sign in or create an account to view your profile details and travel route tracks.</p>
+        </div>
+
+        <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
+          <button id="tabSignIn" type="button" class="auth-tab active" role="tab" aria-selected="true">Sign In</button>
+          <button id="tabSignUp" type="button" class="auth-tab" role="tab" aria-selected="false">Sign Up</button>
+        </div>
+
+        <div id="authError" class="auth-error hidden" role="alert"></div>
+
+        <!-- Sign In Form -->
+        <form id="signInForm" class="auth-form" autocomplete="on">
+          <label class="auth-field">
+            <span>Email</span>
+            <input name="mail" type="email" placeholder="you@example.com" required autocomplete="email">
           </label>
-          <input id="avatarInput" type="file" accept="image/*" class="hidden">
-        </div>
-
-        <h2 id="profileNameText" class="p-name">Ananya Rao</h2>
-        <input id="profileNameInput" class="p-input p-name-input hidden" type="text" maxlength="40"
-          aria-label="Full name">
-      </section>
-
-      <!-- Contact No & Mail -->
-      <section class="p-grid">
-        <div class="pcard pcard-info">
-          <div class="p-label">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path
-                d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
-            </svg>
-            <span>Contact No</span>
-          </div>
-          <div id="profilePhoneText" class="p-value">+91 98765 43210</div>
-          <input id="profilePhoneInput" class="p-input hidden" type="tel" maxlength="20" aria-label="Contact number">
-        </div>
-
-        <div class="pcard pcard-info">
-          <div class="p-label">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="2" y="4" width="20" height="16" rx="2" />
-              <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-            </svg>
-            <span>Mail</span>
-          </div>
-          <div id="profileMailText" class="p-value">ananya.rao@safeguard.in</div>
-          <input id="profileMailInput" class="p-input hidden" type="email" maxlength="60" aria-label="Email address">
-        </div>
-      </section>
-
-      <!-- SOS Details -->
-      <section class="pcard pcard-sos">
-        <div class="p-sos-head">
-          <h3>SOS Details <small id="sosCount">(2/3)</small></h3>
-          <button id="addSosBtn" type="button" class="p-add-btn" title="Add SOS contact" aria-label="Add SOS contact">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4"
-              stroke-linecap="round">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </button>
-        </div>
-
-        <form id="sosForm" class="p-sos-form hidden">
-          <input name="name" type="text" placeholder="Full name" required maxlength="30">
-          <input name="rel" type="text" placeholder="Relationship (e.g. Mother)" maxlength="20">
-          <input name="phone" type="tel" placeholder="Phone number" required maxlength="20">
-          <div class="row2">
-            <button type="submit" class="primary">Save</button>
-            <button type="button" id="cancelSosBtn" class="ghost">Cancel</button>
-          </div>
+          <label class="auth-field">
+            <span>Password</span>
+            <input name="password" type="password" placeholder="Enter your password" required autocomplete="current-password">
+          </label>
+          <button id="signInSubmit" type="submit" class="primary wide">Sign In</button>
         </form>
 
-        <div id="sosList" class="p-sos-list"></div>
+        <!-- Sign Up Form -->
+        <form id="signUpForm" class="auth-form hidden" autocomplete="on">
+          <label class="auth-field">
+            <span>Full Name</span>
+            <input name="profile_name" type="text" placeholder="Your full name" required maxlength="40" autocomplete="name">
+          </label>
+          <label class="auth-field">
+            <span>Contact No</span>
+            <input name="contact_no" type="tel" placeholder="+91 98765 43210" required maxlength="20" autocomplete="tel">
+          </label>
+          <label class="auth-field">
+            <span>Email</span>
+            <input name="mail" type="email" placeholder="you@example.com" required maxlength="60" autocomplete="email">
+          </label>
+          <label class="auth-field">
+            <span>Password</span>
+            <input name="password" type="password" placeholder="Minimum 6 characters" required minlength="6" autocomplete="new-password">
+          </label>
+          <button id="signUpSubmit" type="submit" class="primary wide">Create Account</button>
+        </form>
       </section>
+
+      <!-- SIGNED-IN PROFILE VIEW -->
+      <div id="profileView" class="profile-signed-in hidden">
+        <!-- Avatar + Name -->
+        <section class="pcard pcard-hero">
+          <div class="p-avatar-wrap">
+            <div id="avatarCircle" class="p-avatar">
+              <img id="avatarImg" class="hidden" alt="Profile photo">
+              <svg id="avatarPlaceholder" viewBox="0 0 24 24" width="54" height="54" fill="currentColor"
+                aria-hidden="true">
+                <circle cx="12" cy="8" r="4" />
+                <path d="M4 20c0-3.8 3.6-6.5 8-6.5s8 2.7 8 6.5z" />
+              </svg>
+            </div>
+            <label for="avatarInput" class="p-cam" title="Change profile photo" aria-label="Change profile photo">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                <circle cx="12" cy="13" r="4" />
+              </svg>
+            </label>
+            <input id="avatarInput" type="file" accept="image/*" class="hidden">
+          </div>
+
+          <h2 id="profileNameText" class="p-name"></h2>
+          <input id="profileNameInput" class="p-input p-name-input hidden" type="text" maxlength="40"
+            aria-label="Full name">
+        </section>
+
+        <!-- Contact No & Mail -->
+        <section class="p-grid">
+          <div class="pcard pcard-info">
+            <div class="p-label">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path
+                  d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
+              </svg>
+              <span>Contact No</span>
+            </div>
+            <div id="profilePhoneText" class="p-value"></div>
+            <input id="profilePhoneInput" class="p-input hidden" type="tel" maxlength="20" aria-label="Contact number">
+          </div>
+
+          <div class="pcard pcard-info">
+            <div class="p-label">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="4" width="20" height="16" rx="2" />
+                <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+              </svg>
+              <span>Mail</span>
+            </div>
+            <div id="profileMailText" class="p-value"></div>
+            <input id="profileMailInput" class="p-input hidden" type="email" maxlength="60" aria-label="Email address">
+          </div>
+        </section>
+
+        <!-- SOS Details -->
+        <section class="pcard pcard-sos">
+          <div class="p-sos-head">
+            <h3>SOS Details <small id="sosCount">(0/5)</small></h3>
+            <button id="addSosBtn" type="button" class="p-add-btn" title="Add SOS contact" aria-label="Add SOS contact">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4"
+                stroke-linecap="round">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+            </button>
+          </div>
+
+          <form id="sosForm" class="p-sos-form hidden">
+            <input name="name" type="text" placeholder="Full name" required maxlength="30">
+            <input name="rel" type="text" placeholder="Relationship (e.g. Mother)" maxlength="20">
+            <input name="phone" type="tel" placeholder="Phone number" required maxlength="20">
+            <div class="row2">
+              <button type="submit" class="primary">Save</button>
+              <button type="button" id="cancelSosBtn" class="ghost">Cancel</button>
+            </div>
+          </form>
+
+          <div id="sosList" class="p-sos-list"></div>
+        </section>
+
+        <!-- Quick Link to Travel Routes + Sign Out -->
+        <section class="auth-account-actions">
+          <a href="travel-routes.html" class="ghost linkbtn wide">🧭 View My Travel Route Tracks</a>
+          <button id="signOutBtn" type="button" class="s-delete-btn wide">Sign Out</button>
+        </section>
+      </div>
     </main>
   </div>
 
@@ -115,60 +174,134 @@
       t.textContent = m;
       t.classList.remove('hidden');
       clearTimeout(toast.t);
-      toast.t = setTimeout(() => t.classList.add('hidden'), 2200);
+      toast.t = setTimeout(() => t.classList.add('hidden'), 2400);
     };
 
     const STORAGE_KEY = 'safeguard_profile_v1';
+    const TOKEN_KEY = 'safeguard_auth_token';
+    const TOURS_KEY = 'safeguard_tours_v1';
     const THEME_KEY = 'safeguard_theme';
+    const MAX_SOS = 5;
+
     const API_BASE = (window.location.protocol === 'file:' || window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') && window.location.port !== '5000'
       ? `http://${window.location.hostname || '127.0.0.1'}:5000/api`
       : `${window.location.origin}/api`;
+
     try {
       const savedTheme = localStorage.getItem(THEME_KEY);
       if (savedTheme === 'light' || savedTheme === 'dark') {
         document.documentElement.dataset.theme = savedTheme;
       }
     } catch { }
-    const MAX_SOS = 3;
-    const defaultData = {
-      _id: '',
-      name: 'Ananya Rao',
-      phone: '+91 98765 43210',
-      mail: 'ananya.rao@safeguard.in',
-      avatar: '',
-      sos: [
-        { name: 'Meera Rao', rel: 'Mother', phone: '+91 98450 11223' },
-        { name: 'Vikram Nair', rel: 'Brother', phone: '+91 99001 44556' }
-      ]
-    };
 
-    function loadData() {
+    const emptyProfile = () => ({ _id: '', name: '', phone: '', mail: '', avatar: '', sos: [] });
+
+    function getToken() {
+      try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; }
+    }
+
+    function setToken(token) {
+      try {
+        if (token) localStorage.setItem(TOKEN_KEY, token);
+        else localStorage.removeItem(TOKEN_KEY);
+      } catch { }
+    }
+
+    function authHeaders(extra = {}) {
+      const token = getToken();
+      return token ? { ...extra, Authorization: `Bearer ${token}` } : { ...extra };
+    }
+
+    function loadCachedProfile() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return structuredClone(defaultData);
+        if (!raw) return emptyProfile();
         const parsed = JSON.parse(raw);
+        if (!parsed || !parsed._id) return emptyProfile();
         return {
-          ...defaultData,
-          ...parsed,
-          sos: Array.isArray(parsed.sos) ? parsed.sos.slice(0, MAX_SOS) : structuredClone(defaultData.sos)
+          _id: parsed._id,
+          name: parsed.name || '',
+          phone: parsed.phone || '',
+          mail: parsed.mail || '',
+          avatar: parsed.avatar || '',
+          sos: Array.isArray(parsed.sos) ? parsed.sos.slice(0, MAX_SOS) : []
         };
       } catch {
-        return structuredClone(defaultData);
+        return emptyProfile();
       }
     }
 
-    let profile = loadData();
-    const saveData = () => {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(profile)); } catch { }
-    };
+    let profile = getToken() ? loadCachedProfile() : emptyProfile();
+    let editing = false;
+    let editingSosIdx = -1;
+
+    function saveData() {
+      try {
+        if (profile._id) localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+        else localStorage.removeItem(STORAGE_KEY);
+      } catch { }
+    }
+
+    function clearSession() {
+      setToken('');
+      profile = emptyProfile();
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+        localStorage.removeItem(TOURS_KEY);
+      } catch { }
+      setEditMode(false);
+      editingSosIdx = -1;
+      $('#sosForm').classList.add('hidden');
+      $('#signInForm').reset();
+      $('#signUpForm').reset();
+      showAuthError('');
+      updateView();
+    }
+
+    function showAuthError(msg) {
+      const el = $('#authError');
+      if (!msg) {
+        el.textContent = '';
+        el.classList.add('hidden');
+        return;
+      }
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+
+    function setAuthTab(mode) {
+      const isSignIn = mode === 'signin';
+      $('#tabSignIn').classList.toggle('active', isSignIn);
+      $('#tabSignUp').classList.toggle('active', !isSignIn);
+      $('#tabSignIn').setAttribute('aria-selected', String(isSignIn));
+      $('#tabSignUp').setAttribute('aria-selected', String(!isSignIn));
+      $('#signInForm').classList.toggle('hidden', !isSignIn);
+      $('#signUpForm').classList.toggle('hidden', isSignIn);
+      $('#authTitle').textContent = isSignIn ? 'Welcome Back' : 'Create Account';
+      $('#authSub').textContent = isSignIn
+        ? 'Sign in to view your profile details and travel route tracks.'
+        : 'Sign up to save your SOS contacts and track your own travel routes.';
+      showAuthError('');
+    }
+
+    function updateView() {
+      const signedIn = Boolean(getToken() && (profile._id || profile.mail));
+      $('#authView').classList.toggle('hidden', signedIn);
+      $('#profileView').classList.toggle('hidden', !signedIn);
+      $('#editProfileBtn').classList.toggle('hidden', !signedIn);
+      if (signedIn) {
+        renderProfile();
+        renderSos();
+      }
+    }
 
     function applyServerDoc(doc) {
       if (!doc || !doc._id) return;
       profile = {
         _id: doc._id,
-        name: doc.profile_name || profile.name,
-        phone: doc.contact_no || profile.phone,
-        mail: doc.mail || profile.mail,
+        name: doc.profile_name || '',
+        phone: doc.contact_no || '',
+        mail: doc.mail || '',
         avatar: doc.profile_image || '',
         sos: Array.isArray(doc.sos_details)
           ? doc.sos_details.slice(0, MAX_SOS).map(s => ({
@@ -179,8 +312,7 @@
           : []
       };
       saveData();
-      renderProfile();
-      renderSos();
+      updateView();
     }
 
     function toApiPayload() {
@@ -198,39 +330,55 @@
     }
 
     async function fetchProfileFromDB() {
+      if (!getToken()) {
+        updateView();
+        return;
+      }
       try {
-        const res = await fetch(`${API_BASE}/profiles`);
+        const res = await fetch(`${API_BASE}/auth/me`, { headers: authHeaders() });
+        if (res.status === 401 || res.status === 404) {
+          clearSession();
+          toast('Please sign in again');
+          return;
+        }
         if (!res.ok) return;
-        const list = await res.json();
-        if (!Array.isArray(list) || !list.length) return;
-        const match = (profile._id && list.find(p => p._id === profile._id)) || list[0];
-        if (match) applyServerDoc(match);
-      } catch { }
+        const json = await res.json();
+        if (json.data) applyServerDoc(json.data);
+      } catch {
+        // Offline: keep cached profile only if token exists
+      }
+    }
+
+    async function parseJsonResponse(res) {
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        return await res.json();
+      }
+      const text = await res.text();
+      if (res.status === 404 && text.includes('Cannot POST')) {
+        throw new Error('Server needs a restart — stop and run "npm start" in Backend so the new auth routes load.');
+      }
+      throw new Error(`Unexpected server response (HTTP ${res.status}). Make sure the latest Backend server is running on port 5000.`);
     }
 
     async function syncProfileToDB(successMsg) {
+      if (!getToken() || !profile._id) {
+        toast('Please sign in to save changes');
+        return false;
+      }
       saveData();
-      const payload = toApiPayload();
       try {
-        let res = await fetch(profile._id ? `${API_BASE}/profiles/${profile._id}` : `${API_BASE}/profiles`, {
-          method: profile._id ? 'PUT' : 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
+        const res = await fetch(`${API_BASE}/profiles/${profile._id}`, {
+          method: 'PUT',
+          headers: authHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify(toApiPayload())
         });
-        if (res.status === 409) {
-          const listRes = await fetch(`${API_BASE}/profiles`);
-          const list = listRes.ok ? await listRes.json() : [];
-          const existing = Array.isArray(list) ? list.find(p => p.mail === profile.mail.toLowerCase()) : null;
-          if (existing) {
-            profile._id = existing._id;
-            res = await fetch(`${API_BASE}/profiles/${profile._id}`, {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload)
-            });
-          }
+        if (res.status === 401) {
+          clearSession();
+          toast('Session expired — please sign in again');
+          return false;
         }
-        const json = await res.json();
+        const json = await parseJsonResponse(res);
         if (!res.ok) throw new Error(json.message || 'Could not save to database');
         if (json.data) applyServerDoc(json.data);
         toast(successMsg);
@@ -238,13 +386,10 @@
       } catch (err) {
         toast(err.message && err.message !== 'Failed to fetch'
           ? err.message
-          : 'Backend offline — saved locally only (run npm start in Backend)');
+          : 'Backend offline — saved locally only');
         return false;
       }
     }
-
-    let editing = false;
-    let editingSosIdx = -1;
 
     function renderProfile() {
       $('#profileNameText').textContent = profile.name;
@@ -339,6 +484,89 @@
       if (on) $('#profileNameInput').focus();
     }
 
+    /* ---------- Auth Events ---------- */
+    $('#tabSignIn').onclick = () => setAuthTab('signin');
+    $('#tabSignUp').onclick = () => setAuthTab('signup');
+
+    $('#signInForm').onsubmit = async e => {
+      e.preventDefault();
+      showAuthError('');
+      const f = e.target;
+      const btn = $('#signInSubmit');
+      btn.disabled = true;
+      btn.textContent = 'Signing in…';
+      try {
+        const res = await fetch(`${API_BASE}/auth/signin`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mail: f.mail.value.trim(),
+            password: f.password.value
+          })
+        });
+        const json = await parseJsonResponse(res);
+        if (!res.ok || !json.token || !json.data) {
+          throw new Error(json.message || 'Sign in failed');
+        }
+        try { localStorage.removeItem(TOURS_KEY); } catch { }
+        setToken(json.token);
+        applyServerDoc(json.data);
+        f.reset();
+        toast('Signed in successfully');
+      } catch (err) {
+        showAuthError(err.message === 'Failed to fetch'
+          ? 'Backend offline — start the server and try again.'
+          : err.message || 'Sign in failed');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Sign In';
+      }
+    };
+
+    $('#signUpForm').onsubmit = async e => {
+      e.preventDefault();
+      showAuthError('');
+      const f = e.target;
+      const btn = $('#signUpSubmit');
+      btn.disabled = true;
+      btn.textContent = 'Creating account…';
+      try {
+        const res = await fetch(`${API_BASE}/auth/signup`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            profile_name: f.profile_name.value.trim(),
+            contact_no: f.contact_no.value.trim(),
+            mail: f.mail.value.trim(),
+            password: f.password.value
+          })
+        });
+        const json = await parseJsonResponse(res);
+        if (!res.ok || !json.token || !json.data) {
+          throw new Error(json.message || 'Could not create account');
+        }
+        try { localStorage.removeItem(TOURS_KEY); } catch { }
+        setToken(json.token);
+        applyServerDoc(json.data);
+        f.reset();
+        toast('Account created! Welcome to SafeGuard');
+      } catch (err) {
+        showAuthError(err.message === 'Failed to fetch'
+          ? 'Backend offline — start the server and try again.'
+          : err.message || 'Could not create account');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Create Account';
+      }
+    };
+
+    $('#signOutBtn').onclick = () => {
+      clearSession();
+      setAuthTab('signin');
+      toast('Signed out');
+    };
+
+    /* ---------- Profile Events ---------- */
     $('#editProfileBtn').onclick = async () => {
       if (!editing) {
         setEditMode(true);
@@ -414,8 +642,8 @@
       await syncProfileToDB('SOS contact saved');
     };
 
-    renderProfile();
-    renderSos();
+    setAuthTab('signin');
+    updateView();
     fetchProfileFromDB();
   </script>
 </body>

@@ -45,6 +45,11 @@ const profileSchema = new mongoose.Schema(
             unique: true,
             match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "Please enter a valid email address"]
         },
+        password_hash: {
+            type: String,
+            select: false,
+            default: ""
+        },
         sos_details: {
             type: [sosDetailSchema],
             default: [],

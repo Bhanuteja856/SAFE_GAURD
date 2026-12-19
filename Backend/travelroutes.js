@@ -35,6 +35,11 @@ const pathPointSchema = new mongoose.Schema(
 
 const travelRouteSchema = new mongoose.Schema(
     {
+        owner_id: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Profile",
+            index: true
+        },
         from: {
             type: locationSchema,
             required: true
