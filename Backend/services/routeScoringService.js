@@ -37,30 +37,35 @@ function buildRouteSegments(pts, targetSegmentM = 150, maxSegments = 40) {
     }
     const effectiveTarget = Math.max(targetSegmentM, totalLen / maxSegments);
 
-    const anchors = [pts[0]];
+    const anchorIndices = [0];
     let acc = 0;
     for (let i = 0; i < pts.length - 1; i++) {
         const d = haversineMeters(pts[i], pts[i + 1]);
         acc += d;
         if (acc >= effectiveTarget) {
-            anchors.push(pts[i + 1]);
+            anchorIndices.push(i + 1);
             acc = 0;
         }
     }
 
-    const lastPt = pts[pts.length - 1];
-    const lastAnchor = anchors[anchors.length - 1];
-    if (lastAnchor[0] !== lastPt[0] || lastAnchor[1] !== lastPt[1]) {
-        anchors.push(lastPt);
+    const lastIdx = pts.length - 1;
+    if (anchorIndices[anchorIndices.length - 1] !== lastIdx) {
+        anchorIndices.push(lastIdx);
     }
 
     const segments = [];
-    for (let i = 0; i < anchors.length - 1; i++) {
-        const start = anchors[i];
-        const end = anchors[i + 1];
-        const lengthM = haversineMeters(start, end);
+    for (let i = 0; i < anchorIndices.length - 1; i++) {
+        const sIdx = anchorIndices[i];
+        const eIdx = anchorIndices[i + 1];
+        const coords = pts.slice(sIdx, eIdx + 1);
+        const start = coords[0];
+        const end = coords[coords.length - 1];
+        let lengthM = 0;
+        for (let j = 0; j < coords.length - 1; j++) {
+            lengthM += haversineMeters(coords[j], coords[j + 1]);
+        }
         if (lengthM < 1 && segments.length > 0) continue;
-        segments.push({ start, end, lengthM });
+        segments.push({ start, end, coords, lengthM });
     }
     return segments;
 }
@@ -103,7 +108,7 @@ function scoreRoute({ id, pts, durationSec, distanceM, departureTime, osmData, r
             osmData,
             reports
         });
-        return { index: idx, ...scored };
+        return { index: idx, ...scored, coords: seg.coords };
     });
 
     const agg = aggregateRouteScore(scoredSegments);

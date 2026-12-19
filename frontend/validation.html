@@ -283,18 +283,29 @@
 
     /* ---------- Nominatim autocomplete (matches index.html) ---------- */
     async function geocodePlaces(q) {
-      const c = new AbortController();
-      const t = setTimeout(() => c.abort(), 7000);
+      const query = encodeURIComponent(q);
       try {
-        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(q)}`, {
-          signal: c.signal,
-          headers: { Accept: 'application/json' }
-        });
-        if (!res.ok) return [];
-        return await res.json();
-      } finally {
-        clearTimeout(t);
-      }
+        const res = await fetch(`${API_BASE}/geocode?q=${query}`, { headers: { Accept: 'application/json' } });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data) && data.length) return data;
+        }
+      } catch { }
+      try {
+        const r = await fetch(`https://photon.komoot.io/api/?limit=5&q=${query}`, { headers: { Accept: 'application/json' } });
+        if (r.ok) {
+          const photon = await r.json();
+          if (Array.isArray(photon?.features) && photon.features.length) {
+            return photon.features.map(f => {
+              const coords = f.geometry?.coordinates || [];
+              const p = f.properties || {};
+              const parts = [...new Set([p.name, p.street, p.district || p.suburb, p.city || p.county, p.state, p.country].filter(Boolean))];
+              return { lat: String(coords[1]), lon: String(coords[0]), display_name: parts.join(', ') };
+            }).filter(it => it.display_name && it.lat !== 'undefined' && it.lon !== 'undefined');
+          }
+        }
+      } catch { }
+      return [];
     }
 
     function attachAutocomplete(inputEl, listEl) {

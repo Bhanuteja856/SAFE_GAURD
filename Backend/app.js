@@ -82,6 +82,7 @@ function loadSharedProfile() {
     const p = JSON.parse(raw);
     if (p.name) state.user.name = p.name;
     if (Array.isArray(p.sos)) state.contacts = p.sos;
+    if (typeof updateRoleMenu === 'function') updateRoleMenu(p.role || 'user');
     return p;
   } catch { return null; }
 }
@@ -110,8 +111,18 @@ function saveSharedContacts() {
   } catch { }
 }
 
+function updateRoleMenu(role) {
+  const modLink = $('#profileDropdown [data-menu="moderator"]');
+  if (modLink) {
+    modLink.classList.toggle('hidden', role !== 'moderator' && role !== 'admin');
+  }
+}
+
 async function syncProfileFromDB() {
-  if (!getAuthToken()) return;
+  if (!getAuthToken()) {
+    updateRoleMenu('user');
+    return;
+  }
   try {
     const res = await fetch(`${API_BASE}/auth/me`, { headers: authHeaders() });
     if (res.status === 401) {
@@ -120,6 +131,7 @@ async function syncProfileFromDB() {
         localStorage.removeItem(PROFILE_KEY);
         localStorage.removeItem('safeguard_tours_v1');
       } catch { }
+      updateRoleMenu('user');
       return;
     }
     if (!res.ok) return;
@@ -131,12 +143,14 @@ async function syncProfileFromDB() {
       name: doc.profile_name,
       phone: doc.contact_no,
       mail: doc.mail,
+      role: doc.role || 'user',
       avatar: doc.profile_image || '',
       sos: (doc.sos_details || []).map(s => ({ name: s.name, rel: s.relation || 'Contact', phone: s.contact_no }))
     };
     localStorage.setItem(PROFILE_KEY, JSON.stringify(synced));
     state.user.name = synced.name;
     state.contacts = synced.sos;
+    updateRoleMenu(synced.role);
     if (typeof renderContacts === 'function') renderContacts();
   } catch { }
 }
@@ -412,7 +426,28 @@ async function fetchJson(url, ms = 7000) {
     return await r.json();
   } finally { clearTimeout(t); }
 }
-const geocode = q => fetchJson(`https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(q)}`);
+async function geocode(q) {
+  const query = encodeURIComponent(q);
+  // 1) Try backend proxy (reliable, avoids Nominatim browser 403)
+  try {
+    const res = await fetchJson(`${API_BASE}/geocode?q=${query}`, 6000);
+    if (Array.isArray(res) && res.length) return res;
+  } catch { }
+  // 2) Direct Photon OSM autocomplete fallback (free, no key, browser-friendly)
+  try {
+    const photon = await fetchJson(`https://photon.komoot.io/api/?limit=5&q=${query}`, 6000);
+    if (Array.isArray(photon?.features) && photon.features.length) {
+      return photon.features.map(f => {
+        const coords = f.geometry?.coordinates || [];
+        const p = f.properties || {};
+        const parts = [...new Set([p.name, p.street, p.district || p.suburb, p.city || p.county, p.state, p.country].filter(Boolean))];
+        return { lat: String(coords[1]), lon: String(coords[0]), display_name: parts.join(', ') };
+      }).filter(it => it.display_name && it.lat !== 'undefined' && it.lon !== 'undefined');
+    }
+  } catch { }
+  // 3) Final fallback to Nominatim
+  return fetchJson(`https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${query}`, 6000);
+}
 
 function scoreRoute(pts) {
   const step = Math.max(1, Math.floor(pts.length / 40)), sample = pts.filter((_, i) => i % step === 0);
@@ -689,20 +724,21 @@ function drawRoutes() {
   if (!routes.length) return;
   routes.forEach(r => {
     const sel = selRoute === r.id;
+    const hasSegs = Boolean(r.segments?.length && (sel || !selRoute));
     layers[r.id] = L.polyline(r.pts, {
       color: scoreColor(r.score),
       weight: sel ? 4 : 5,
-      opacity: selRoute && !sel ? .28 : (sel && r.segments?.length ? .15 : .9),
-      dashArray: r.score < 40 ? '10 8' : null
+      opacity: selRoute && !sel ? .28 : (hasSegs ? 0 : .9),
+      dashArray: !hasSegs && r.score < 40 ? '10 8' : null
     }).addTo(routeMap).on('click', () => pick(r.id));
 
     // Draw individual color-coded segments for the selected route (or all if none selected)
-    if (r.segments?.length && (sel || !selRoute)) {
+    if (hasSegs) {
       r.segments.forEach((seg, idx) => {
-        const line = L.polyline([seg.start, seg.end], {
+        const line = L.polyline(seg.coords?.length >= 2 ? seg.coords : [seg.start, seg.end], {
           color: scoreColor(seg.score),
-          weight: sel ? 8 : 5,
-          opacity: sel ? .96 : .75
+          weight: sel ? 7 : 5,
+          opacity: sel ? .96 : .9
         }).addTo(segmentLayer);
         line.bindPopup(() => buildSegmentPopup(seg, idx));
       });
@@ -883,6 +919,38 @@ let checkinTimer = null, checkinRemainingSec = CHECKIN_INTERVAL_SEC;
 let deviationAlerted = false, missedCheckinAlerted = false, arrivalHandled = false;
 let lastDeviationM = 0, lastDistToDestM = 0;
 const activeRouteLayer = L.layerGroup().addTo(safetyMap);
+let activeRouteLine = null;
+
+function remainingRouteFromPosition(pos, pts) {
+  if (!Array.isArray(pts) || pts.length < 2) return pts || [];
+  let bestIdx = 0;
+  let bestDist = Infinity;
+  let bestProj = pts[0];
+
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const latRef = (pos[0] + a[0] + b[0]) / 3;
+    const kx = 111320 * Math.cos(latRef * Math.PI / 180);
+    const ky = 110540;
+    const px = (pos[1] - a[1]) * kx, py = (pos[0] - a[0]) * ky;
+    const bx = (b[1] - a[1]) * kx, by = (b[0] - a[0]) * ky;
+    const lenSq = bx * bx + by * by;
+    const t = lenSq ? Math.max(0, Math.min(1, (px * bx + py * by) / lenSq)) : 0;
+    const proj = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+    const d = Math.hypot(px - t * bx, py - t * by);
+    if (d < bestDist) {
+      bestDist = d;
+      bestIdx = i;
+      bestProj = proj;
+    }
+  }
+
+  const tail = pts.slice(bestIdx + 1);
+  // Start the remaining route right at the user's current arrow head
+  if (bestDist <= 40) return [pos, ...tail];
+  return [pos, bestProj, ...tail];
+}
 
 safetyMap.on('dragstart', () => {
   if (liveWatchId !== null) followLive = false;
@@ -1107,6 +1175,11 @@ function handleJourneyPosition(pos, acc = 0, forcePush = false, heading = null) 
   }
   if (followLive) safetyMap.setView(pos, Math.max(safetyMap.getZoom(), 16));
 
+  // Trim passed portion of the route so the line shrinks to the user's arrow head
+  if (activeRouteLine && r.pts.length >= 2) {
+    activeRouteLine.setLatLngs(remainingRouteFromPosition(pos, r.pts));
+  }
+
   lastDeviationM = routeDeviationMeters(pos, r.pts);
   lastDistToDestM = dest ? km(pos, dest) * 1000 : 0;
   updateLiveMetricsUI();
@@ -1250,6 +1323,7 @@ function restoreActiveJourney() {
     switchTab('map');
     const r = activeJourneyRoute;
     const routeLine = L.polyline(r.pts, { color: scoreColor(r.score), weight: 6, opacity: .95 }).addTo(activeRouteLayer);
+  activeRouteLine = routeLine;
     L.marker(r.pts[0], { icon: emoji('🟢', 20) }).addTo(activeRouteLayer);
     L.marker(r.pts[r.pts.length - 1], { icon: emoji('📍', 28) }).addTo(activeRouteLayer);
     followLive = true;
@@ -1314,6 +1388,7 @@ function stopLiveNavigation(silent = false) {
   deviationAlerted = false;
   missedCheckinAlerted = false;
   activeRouteLayer.clearLayers();
+  activeRouteLine = null;
   if (liveAccuracyCircle) {
     safetyMap.removeLayer(liveAccuracyCircle);
     liveAccuracyCircle = null;
@@ -1409,6 +1484,7 @@ async function startLiveNavigation(routeId) {
   switchTab('map');
 
   const routeLine = L.polyline(r.pts, { color: scoreColor(r.score), weight: 6, opacity: .95 }).addTo(activeRouteLayer);
+  activeRouteLine = routeLine;
   if (r.pts.length) {
     L.marker(r.pts[0], { icon: emoji('🟢', 20) }).addTo(activeRouteLayer);
     L.marker(r.pts[r.pts.length - 1], { icon: emoji('📍', 28) }).addTo(activeRouteLayer);

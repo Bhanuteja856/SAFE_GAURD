@@ -11,7 +11,10 @@ const Journey = require("./journey");
 const { ValidationEntry, calculatePearson } = require("./validation");
 const { scoreAlternativeRoutes } = require("./services/routeScoringService");
 const createReportRoutes = require("./report-routes");
-const { CommunityReport } = require("./report-model");
+const { CommunityReport, ModerationLog } = require("./report-model");
+const Admin = require("./admin");
+const AdminSetup = require("./adminsetup");
+const AuditLog = require("./audit");
 require("dotenv").config({ path: path.join(__dirname, ".env") });
 
 /* ---------- AUTH HELPERS (built-in crypto, zero extra deps) ---------- */
@@ -35,8 +38,8 @@ function verifyPassword(password, storedHash) {
     return crypto.timingSafeEqual(derived, keyBuf);
 }
 
-function signToken(userId) {
-    const payload = Buffer.from(JSON.stringify({ uid: String(userId), iat: Date.now() })).toString("base64url");
+function signToken(userId, accountType = "user") {
+    const payload = Buffer.from(JSON.stringify({ uid: String(userId), kind: accountType, iat: Date.now() })).toString("base64url");
     const sig = crypto.createHmac("sha256", getAuthSecret()).update(payload).digest("base64url");
     return `${payload}.${sig}`;
 }
@@ -55,37 +58,150 @@ function verifyToken(token) {
     }
 }
 
-function getBearerUserId(req) {
+function getBearerTokenData(req) {
     const auth = req.headers.authorization || "";
     if (!auth.startsWith("Bearer ")) return null;
-    const decoded = verifyToken(auth.slice(7).trim());
-    return decoded?.uid || null;
+    return verifyToken(auth.slice(7).trim());
+}
+
+function getBearerUserId(req) {
+    const decoded = getBearerTokenData(req);
+    return decoded && decoded.kind !== "admin" ? decoded.uid || null : null;
 }
 
 function requireAuth(req, res, next) {
-    const uid = getBearerUserId(req);
-    if (!uid) {
+    const decoded = getBearerTokenData(req);
+    if (!decoded?.uid) {
         return res.status(401).json({ success: false, message: "Please sign in to continue" });
     }
-    req.userId = uid;
+    if (decoded.kind === "admin") {
+        return res.status(403).json({ success: false, message: "This endpoint is not available to administrator accounts" });
+    }
+    req.userId = decoded.uid;
     next();
 }
 
-function requireModerator(req, res, next) {
+async function requireAdminAuth(req, res, next) {
+    const decoded = getBearerTokenData(req);
+    if (!decoded?.uid) {
+        return res.status(401).json({ success: false, message: "Administrator sign-in is required" });
+    }
+    if (decoded.kind !== "admin") {
+        return res.status(403).json({ success: false, message: "Administrator access required" });
+    }
+    try {
+        const admin = await Admin.findById(decoded.uid);
+        if (!admin) {
+            return res.status(401).json({ success: false, message: "Administrator account not found" });
+        }
+        req.adminId = String(admin._id);
+        req.admin = admin;
+        next();
+    } catch (error) {
+        console.error("Could not verify administrator access:", error.message);
+        return res.status(500).json({ success: false, message: "Could not verify administrator access" });
+    }
+}
+
+async function requireModerator(req, res, next) {
+    // Allow users whose DB role is moderator/admin OR valid server-side moderator key header
+    try {
+        const profile = req.userId ? await Profile.findById(req.userId).select("role mail") : null;
+        if (profile && (profile.role === "moderator" || profile.role === "admin")) {
+            req.userRole = profile.role;
+            return next();
+        }
+    } catch { }
+
     if (req.headers["x-user-role"] !== "moderator") {
         return res.status(403).json({ success: false, message: "Moderator role required" });
     }
-    const expectedKey = process.env.MODERATOR_KEY || "safeguard-demo-moderator";
-    if (req.headers["x-moderator-key"] !== expectedKey) {
+    const expectedKey = process.env.MODERATOR_KEY || "";
+    if (!expectedKey || !secureStringEqual(req.headers["x-moderator-key"] || "", expectedKey)) {
         return res.status(403).json({ success: false, message: "Invalid moderator key" });
     }
+    req.userRole = "moderator";
     next();
 }
 
 function sanitizeProfile(doc) {
     const obj = doc.toObject ? doc.toObject() : { ...doc };
     delete obj.password_hash;
+    if (!["user", "moderator", "admin"].includes(obj.role)) {
+        obj.role = "user";
+    }
     return obj;
+}
+
+function secureStringEqual(left, right) {
+    const leftBuffer = Buffer.from(String(left));
+    const rightBuffer = Buffer.from(String(right));
+    return leftBuffer.length === rightBuffer.length && crypto.timingSafeEqual(leftBuffer, rightBuffer);
+}
+
+function sanitizeAdmin(doc) {
+    return {
+        _id: String(doc._id),
+        profile_name: doc.profile_name,
+        contact_no: doc.contact_no || "",
+        mail: doc.mail
+    };
+}
+
+/* ---------- R4: RATE LIMITER (zero extra deps, returns 429) ---------- */
+function createRateLimiter({ windowMs = 60000, max = 60, name = "api" } = {}) {
+    const hits = new Map();
+    const timer = setInterval(() => {
+        const cutoff = Date.now() - windowMs;
+        for (const [key, list] of hits.entries()) {
+            const active = list.filter((ts) => ts > cutoff);
+            if (active.length) hits.set(key, active);
+            else hits.delete(key);
+        }
+    }, Math.min(windowMs, 60000));
+    if (timer.unref) timer.unref();
+
+    return (req, res, next) => {
+        const ip = String(req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "unknown").split(",")[0].trim();
+        const key = `${name}:${ip}`;
+        const now = Date.now();
+        const cutoff = now - windowMs;
+        const recent = (hits.get(key) || []).filter((ts) => ts > cutoff);
+
+        res.setHeader("X-RateLimit-Limit", String(max));
+        res.setHeader("X-RateLimit-Remaining", String(Math.max(0, max - recent.length - 1)));
+
+        if (recent.length >= max) {
+            const retrySec = Math.max(1, Math.ceil((recent[0] + windowMs - now) / 1000));
+            res.setHeader("Retry-After", String(retrySec));
+            return res.status(429).json({
+                success: false,
+                message: `Too many requests. Please wait ${retrySec}s and try again.`
+            });
+        }
+
+        recent.push(now);
+        hits.set(key, recent);
+        next();
+    };
+}
+
+/* ---------- R4: AUDIT LOGGER ---------- */
+async function logAudit({ actorId = "anonymous", actorEmail = "", actorRole = "anonymous", action, target = "", details = "", req = null }) {
+    try {
+        const ip = req ? String(req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "").split(",")[0].trim() : "";
+        await AuditLog.create({
+            actorId: String(actorId || "anonymous"),
+            actorEmail: String(actorEmail || "").slice(0, 80),
+            actorRole: ["user", "moderator", "admin", "system", "anonymous"].includes(actorRole) ? actorRole : "anonymous",
+            action: String(action || "unknown").slice(0, 80),
+            target: String(target || "").slice(0, 100),
+            details: String(details || "").slice(0, 300),
+            ip: ip.slice(0, 64)
+        });
+    } catch (err) {
+        console.warn("Audit log write skipped:", err.message);
+    }
 }
 
 // Work around Node.js defaulting to loopback DNS (127.0.0.1) on Windows,
@@ -98,6 +214,15 @@ const app = express();
 
 app.use(cors());
 app.use(express.json({ limit: "5mb" }));
+
+// R4 rate limiters (auth stricter: 15/min, general API: 60/min)
+const authLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 15, name: "auth" });
+const apiLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 60, name: "api" });
+app.use("/api/auth/signin", authLimiter);
+app.use("/api/auth/signup", authLimiter);
+app.use("/api/admin/auth/signin", authLimiter);
+app.use("/api/auth/setup-admin", authLimiter);
+app.use("/api", apiLimiter);
 
 // Serve frontend and client script for single-service deployment (e.g., Render)
 app.use(express.static(path.join(__dirname, "..", "frontend")));
@@ -118,6 +243,9 @@ async function connectDB() {
 
         console.log("MongoDB Atlas Connected Successfully!");
         console.log("Database Name:", mongoose.connection.name);
+        await Admin.init();
+        await AdminSetup.init();
+        await AuditLog.init();
 
         // Drop legacy unique index on `gmail` (renamed to `mail`) so multiple users can sign up
         try {
@@ -206,6 +334,7 @@ app.post("/api/reports", async (req, res) => {
     try {
         const uid = getBearerUserId(req);
         const body = { ...req.body };
+        delete body.role;
         delete body.owner_id;
         if (uid) body.owner_id = uid;
         const report = new Report(body);
@@ -261,8 +390,8 @@ app.post("/api/reports/:id/confirm", async (req, res) => {
     }
 });
 
-// Moderate report status (approved, pending, rejected, removed)
-app.patch("/api/reports/:id/status", async (req, res) => {
+// Moderate report status (approved, pending, rejected, removed — moderator/admin only)
+app.patch("/api/reports/:id/status", requireAuth, requireModerator, async (req, res) => {
     try {
         const status = String(req.body.status || "").trim().toLowerCase();
         if (!["approved", "pending", "rejected", "removed"].includes(status)) {
@@ -276,6 +405,7 @@ app.patch("/api/reports/:id/status", async (req, res) => {
         if (!updated) {
             return res.status(404).json({ success: false, message: "Report not found" });
         }
+        logAudit({ actorId: req.userId, actorRole: req.userRole || "moderator", action: "report.status_changed", target: req.params.id, details: `Status set to ${status}`, req });
         res.json({ success: true, data: updated });
     } catch (error) {
         res.status(400).json({ success: false, message: error.message });
@@ -302,6 +432,7 @@ app.delete("/api/reports/:id", requireAuth, async (req, res) => {
         }
 
         await Report.findByIdAndDelete(req.params.id);
+        logAudit({ actorId: req.userId, actorRole: "user", action: "report.delete", target: req.params.id, req });
 
         res.json({
             success: true,
@@ -314,6 +445,52 @@ app.delete("/api/reports/:id", requireAuth, async (req, res) => {
             message: error.message
         });
     }
+});
+
+// Geocode autocomplete proxy (Photon primary, Nominatim fallback — avoids browser 403 blocking)
+app.get("/api/geocode", async (req, res) => {
+    const q = String(req.query.q || "").trim();
+    if (q.length < 2) return res.json([]);
+
+    const tryFetchJson = async (url, headers = {}) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 7000);
+        try {
+            const r = await fetch(url, { headers: { Accept: "application/json", ...headers }, signal: controller.signal });
+            if (!r.ok) return null;
+            return await r.json();
+        } catch {
+            return null;
+        } finally {
+            clearTimeout(timer);
+        }
+    };
+
+    const photon = await tryFetchJson(
+        `https://photon.komoot.io/api/?limit=5&q=${encodeURIComponent(q)}`,
+        { "User-Agent": "SafeGuard-App/1.0" }
+    );
+    if (Array.isArray(photon?.features) && photon.features.length) {
+        const mapped = photon.features
+            .map((f) => {
+                const coords = f.geometry?.coordinates || [];
+                const p = f.properties || {};
+                const parts = [p.name, p.street, p.district || p.suburb, p.city || p.county, p.state, p.country].filter(Boolean);
+                const uniq = [...new Set(parts)];
+                if (coords.length < 2 || !uniq.length) return null;
+                return { lat: String(coords[1]), lon: String(coords[0]), display_name: uniq.join(", ") };
+            })
+            .filter(Boolean);
+        if (mapped.length) return res.json(mapped);
+    }
+
+    const nom = await tryFetchJson(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(q)}`,
+        { "User-Agent": "SafeGuard-Hackathon-App/1.0" }
+    );
+    if (Array.isArray(nom)) return res.json(nom);
+
+    return res.json([]);
 });
 
 /* ---------- R2: DATA-DRIVEN ROUTE SAFETY SCORING ---------- */
@@ -470,9 +647,11 @@ app.post("/api/auth/signup", async (req, res) => {
             mail,
             profile_image: "",
             password_hash: hashPassword(password),
+            role: "user",
             sos_details: []
         });
         const saved = await profile.save();
+        logAudit({ actorId: saved._id, actorEmail: saved.mail, actorRole: "user", action: "user.signup", target: saved.mail, req });
         const token = signToken(saved._id);
         res.status(201).json({
             success: true,
@@ -488,6 +667,150 @@ app.post("/api/auth/signup", async (req, res) => {
             ? (dupField === "mail" ? "An account with this email already exists" : `Duplicate value for ${dupField || "field"}`)
             : error.message;
         res.status(status).json({ success: false, message });
+    }
+});
+
+// Promote one existing account using a server-only setup key; this endpoint is usable once.
+app.post("/api/auth/setup-admin", async (req, res) => {
+    const configuredKey = process.env.ADMIN_SETUP_KEY || "";
+    if (!configuredKey) {
+        return res.status(503).json({ success: false, message: "Admin setup is not configured" });
+    }
+    if (!secureStringEqual(req.get("x-admin-setup-key") || "", configuredKey)) {
+        return res.status(403).json({ success: false, message: "Invalid admin setup key" });
+    }
+
+    const mail = String(req.body?.mail || req.body?.email || "").trim().toLowerCase();
+    if (mail.length > 60 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) {
+        return res.status(400).json({ success: false, message: "A valid account email is required" });
+    }
+
+    let session;
+    let promotedProfile;
+    try {
+        session = await mongoose.startSession();
+        await session.withTransaction(async () => {
+            const setupUsed = await AdminSetup.exists({ _id: "initial-admin" }).session(session);
+            if (setupUsed) {
+                const error = new Error("Admin setup has already been completed");
+                error.status = 409;
+                throw error;
+            }
+            const existingAdmin = await Admin.exists({}).session(session);
+            if (existingAdmin) {
+                const error = new Error("An administrator already exists");
+                error.status = 409;
+                throw error;
+            }
+            const profile = await Profile.findOne({ mail }).select("+password_hash").session(session);
+            if (!profile) {
+                const error = new Error("No account found with this email");
+                error.status = 404;
+                throw error;
+            }
+            if (!profile.password_hash) {
+                const error = new Error("The selected account does not have a password set");
+                error.status = 409;
+                throw error;
+            }
+            await AdminSetup.create([{ _id: "initial-admin", admin_profile_id: profile._id }], { session });
+            const [admin] = await Admin.create([{
+                profile_name: profile.profile_name,
+                contact_no: profile.contact_no,
+                mail: profile.mail,
+                password_hash: profile.password_hash
+            }], { session });
+            if (profile.role !== "user") {
+                profile.role = "user";
+                await profile.save({ session });
+            }
+            promotedProfile = admin;
+        });
+
+        logAudit({ actorId: promotedProfile._id, actorEmail: promotedProfile.mail, actorRole: "system", action: "admin.setup", target: promotedProfile.mail, req });
+        return res.status(200).json({ success: true, message: "Administrator access enabled", data: sanitizeAdmin(promotedProfile) });
+    } catch (error) {
+        if (error.code === 11000) {
+            return res.status(409).json({ success: false, message: "Admin setup has already been completed" });
+        }
+        const status = error.status || 500;
+        return res.status(status).json({ success: false, message: status < 500 ? error.message : "Could not complete admin setup" });
+    } finally {
+        if (session) {
+            try { await session.endSession(); } catch { }
+        }
+    }
+});
+
+// Move an administrator created by the previous role-in-profile setup into the admins collection.
+app.post("/api/auth/migrate-admin", async (req, res) => {
+    const configuredKey = process.env.ADMIN_SETUP_KEY || "";
+    if (!configuredKey) {
+        return res.status(503).json({ success: false, message: "Admin setup is not configured" });
+    }
+    if (!secureStringEqual(req.get("x-admin-setup-key") || "", configuredKey)) {
+        return res.status(403).json({ success: false, message: "Invalid admin setup key" });
+    }
+    const mail = String(req.body?.mail || req.body?.email || "").trim().toLowerCase();
+    if (mail.length > 60 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) {
+        return res.status(400).json({ success: false, message: "A valid account email is required" });
+    }
+    let session;
+    let migratedAdmin;
+    try {
+        session = await mongoose.startSession();
+        await session.withTransaction(async () => {
+            const setup = await AdminSetup.findById("initial-admin").session(session);
+            if (!setup) {
+                const error = new Error("Initial admin setup was not found");
+                error.status = 409;
+                throw error;
+            }
+            const profile = await Profile.findOne({ mail }).select("+password_hash").session(session);
+            if (!profile || String(setup.admin_profile_id) !== String(profile._id)) {
+                const error = new Error("The email does not match the originally designated admin account");
+                error.status = 403;
+                throw error;
+            }
+            const existingAdmin = await Admin.findOne({ mail }).session(session);
+            if (existingAdmin) {
+                if (!existingAdmin.contact_no && profile.contact_no) {
+                    existingAdmin.contact_no = profile.contact_no;
+                    await existingAdmin.save({ session });
+                }
+                if (profile.role === "admin") {
+                    profile.role = "user";
+                    await profile.save({ session });
+                }
+                migratedAdmin = existingAdmin;
+                return;
+            }
+            if (profile.role !== "admin" || !profile.password_hash) {
+                const error = new Error("This account is not an unmigrated administrator");
+                error.status = 409;
+                throw error;
+            }
+            const [admin] = await Admin.create([{
+                profile_name: profile.profile_name,
+                contact_no: profile.contact_no,
+                mail: profile.mail,
+                password_hash: profile.password_hash
+            }], { session });
+            profile.role = "user";
+            await profile.save({ session });
+            migratedAdmin = admin;
+        });
+        return res.status(200).json({ success: true, message: "Administrator account moved to separate admin storage", data: sanitizeAdmin(migratedAdmin) });
+    } catch (error) {
+        if (error.code === 11000) {
+            return res.status(409).json({ success: false, message: "An admin account with this email already exists" });
+        }
+        const status = error.status || 500;
+        return res.status(status).json({ success: false, message: status < 500 ? error.message : "Could not migrate administrator account" });
+    } finally {
+        if (session) {
+            try { await session.endSession(); } catch { }
+        }
     }
 });
 
@@ -510,12 +833,173 @@ app.post("/api/auth/signin", async (req, res) => {
             return res.status(401).json({ success: false, message: "Incorrect password" });
         }
         const token = signToken(profile._id);
+        logAudit({ actorId: profile._id, actorEmail: profile.mail, actorRole: profile.role || "user", action: "user.signin", target: profile.mail, req });
         res.json({
             success: true,
             message: "Signed in successfully",
             token,
             data: sanitizeProfile(profile)
         });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+app.post("/api/admin/auth/signin", async (req, res) => {
+    try {
+        const mail = String(req.body?.mail || req.body?.email || "").trim().toLowerCase();
+        const password = String(req.body?.password || "");
+        if (!mail || !password || mail.length > 60 || password.length > 256) {
+            return res.status(400).json({ success: false, message: "Valid email and password are required" });
+        }
+        const admin = await Admin.findOne({ mail }).select("+password_hash");
+        if (!admin || !verifyPassword(password, admin.password_hash)) {
+            logAudit({ actorEmail: mail, actorRole: "anonymous", action: "admin.signin_failed", target: mail, req });
+            return res.status(401).json({ success: false, message: "Invalid admin email or password" });
+        }
+        logAudit({ actorId: admin._id, actorEmail: admin.mail, actorRole: "admin", action: "admin.signin", target: admin.mail, req });
+        return res.json({
+            success: true,
+            message: "Administrator signed in",
+            token: signToken(admin._id, "admin"),
+            data: sanitizeAdmin(admin)
+        });
+    } catch {
+        return res.status(500).json({ success: false, message: "Administrator sign-in failed" });
+    }
+});
+
+app.get("/api/admin/auth/me", requireAdminAuth, (req, res) => {
+    res.json({ success: true, data: sanitizeAdmin(req.admin) });
+});
+
+app.put("/api/admin/auth/me", requireAdminAuth, async (req, res) => {
+    try {
+        const profile_name = String(req.body?.profile_name || "").trim();
+        const contact_no = String(req.body?.contact_no || "").trim();
+        const mail = String(req.body?.mail || "").trim().toLowerCase();
+
+        if (!profile_name || !contact_no || !mail) {
+            return res.status(400).json({ success: false, message: "Name, contact number, and email are required" });
+        }
+        if (profile_name.length > 60 || contact_no.length > 20 || mail.length > 60 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) {
+            return res.status(400).json({ success: false, message: "Please enter valid profile details" });
+        }
+
+        const updated = await Admin.findByIdAndUpdate(
+            req.adminId,
+            { profile_name, contact_no, mail },
+            { returnDocument: "after", runValidators: true }
+        );
+        if (!updated) {
+            return res.status(404).json({ success: false, message: "Administrator account not found" });
+        }
+
+        logAudit({
+            actorId: req.adminId,
+            actorEmail: updated.mail,
+            actorRole: "admin",
+            action: "admin.profile_updated",
+            target: updated.mail,
+            details: `Updated name/contact/email`,
+            req
+        });
+        return res.json({ success: true, message: "Admin profile saved to database", data: sanitizeAdmin(updated) });
+    } catch (error) {
+        const isDup = error.code === 11000;
+        const status = isDup ? 409 : 400;
+        const message = isDup ? "An administrator with this email already exists" : (error.message || "Could not update admin profile");
+        return res.status(status).json({ success: false, message });
+    }
+});
+
+/* ---------- R4: ADMIN CONSOLE LIVE ENDPOINTS (admin role only) ---------- */
+app.get("/api/admin/overview", requireAdminAuth, async (req, res) => {
+    try {
+        const [usersCount, moderatorsCount, reportsCount, communityPendingCount, auditCount] = await Promise.all([
+            Profile.countDocuments(),
+            Profile.countDocuments({ role: "moderator" }),
+            Report.countDocuments(),
+            CommunityReport.countDocuments({ status: "pending" }),
+            AuditLog.countDocuments()
+        ]);
+        res.json({
+            success: true,
+            data: { usersCount, moderatorsCount, reportsCount, communityPendingCount, auditCount }
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+app.get("/api/admin/users", requireAdminAuth, async (req, res) => {
+    try {
+        const users = await Profile.find().select("-password_hash").sort({ createdAt: -1 }).lean();
+        res.json({ success: true, data: users.map(sanitizeProfile) });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+app.patch("/api/admin/users/:id/role", requireAdminAuth, async (req, res) => {
+    try {
+        const role = String(req.body?.role || "").trim().toLowerCase();
+        if (!["user", "moderator", "admin"].includes(role)) {
+            return res.status(400).json({ success: false, message: "Role must be user, moderator, or admin" });
+        }
+        const updated = await Profile.findByIdAndUpdate(
+            req.params.id,
+            { role },
+            { returnDocument: "after", runValidators: true }
+        ).select("-password_hash");
+        if (!updated) {
+            return res.status(404).json({ success: false, message: "User not found" });
+        }
+        logAudit({
+            actorId: req.adminId,
+            actorEmail: req.admin.mail,
+            actorRole: "admin",
+            action: "admin.role_changed",
+            target: updated.mail,
+            details: `Set role to ${role}`,
+            req
+        });
+        res.json({ success: true, message: `Updated ${updated.profile_name} to ${role}`, data: sanitizeProfile(updated) });
+    } catch (error) {
+        res.status(400).json({ success: false, message: error.message });
+    }
+});
+
+app.get("/api/admin/audit", requireAdminAuth, async (req, res) => {
+    try {
+        const entries = await AuditLog.find().sort({ createdAt: -1 }).limit(100).lean();
+        res.json({ success: true, data: entries });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+app.get("/api/admin/activity", requireAdminAuth, async (req, res) => {
+    try {
+        const [recentMod, recentAlerts] = await Promise.all([
+            ModerationLog.find().sort({ createdAt: -1 }).limit(10).lean(),
+            Journey.find({ status: "alert" }).sort({ updatedAt: -1 }).limit(10).select("user_name to status updatedAt alerts").lean()
+        ]);
+        const items = [
+            ...recentMod.map((m) => ({
+                title: `Report ${m.action}`,
+                detail: `Report ${m.reportId} moderated by ${m.moderatorId}`,
+                severity: m.action === "removed" ? "High" : "Review",
+                time: m.createdAt
+            })),
+            ...recentAlerts.map((j) => ({
+                title: `Live alert: ${j.user_name}`,
+                detail: j.alerts?.[j.alerts.length - 1]?.message || `Alert on route to ${j.to?.name || "destination"}`,
+                severity: "Active",
+                time: j.updatedAt
+            }))
+        ].sort((a, b) => new Date(b.time) - new Date(a.time)).slice(0, 20);
+        res.json({ success: true, data: items });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
@@ -537,6 +1021,7 @@ app.get("/api/auth/me", requireAuth, async (req, res) => {
 app.post("/api/profiles", async (req, res) => {
     try {
         const body = { ...req.body };
+        delete body.role;
         if (body.password) {
             body.password_hash = hashPassword(body.password);
             delete body.password;
@@ -600,6 +1085,7 @@ app.put("/api/profiles/:id", requireAuth, async (req, res) => {
         const update = { ...req.body };
         delete update.password_hash;
         delete update._id;
+        delete update.role;
         const updated = await Profile.findByIdAndUpdate(
             req.params.id,
             update,
@@ -643,6 +1129,7 @@ app.delete("/api/profiles/:id", requireAuth, async (req, res) => {
 
         await TravelRoute.deleteMany({ owner_id: req.userId });
         await Journey.deleteMany({ owner_id: req.userId });
+        logAudit({ actorId: req.userId, actorEmail: deleted.mail, actorRole: deleted.role || "user", action: "profile.delete", target: deleted.mail, req });
 
         res.json({ message: "Profile deleted successfully" });
     } catch (error) {
@@ -698,6 +1185,7 @@ app.get("/api/travelroutes/:id", requireAuth, async (req, res) => {
 app.put("/api/travelroutes/:id", requireAuth, async (req, res) => {
     try {
         const body = { ...req.body };
+        delete body.role;
         delete body.owner_id;
         const updated = await TravelRoute.findOneAndUpdate(
             { _id: req.params.id, owner_id: req.userId },
@@ -786,9 +1274,10 @@ app.post("/api/journeys", async (req, res) => {
     }
 });
 
-app.get("/api/journeys", async (req, res) => {
+// List live journeys — scoped to the signed-in user so others' live locations are never exposed
+app.get("/api/journeys", requireAuth, async (req, res) => {
     try {
-        const journeys = await Journey.find().sort({ createdAt: -1 }).limit(20);
+        const journeys = await Journey.find({ owner_id: req.userId }).sort({ createdAt: -1 }).limit(20);
         res.json(journeys);
     } catch (error) {
         res.status(500).json({ message: error.message });
@@ -848,6 +1337,7 @@ app.post("/api/journeys/:id/checkin", async (req, res) => {
             longitude: journey.current_pos?.longitude
         });
         await journey.save();
+        logAudit({ actorId: journey.owner_id || "anonymous", actorRole: "user", action: `journey.alert.${type || "sos"}`, target: String(journey._id), details: message || "Safety alert triggered", req });
         res.json({ success: true, data: journey });
     } catch (error) {
         res.status(400).json({ success: false, message: error.message });
@@ -868,6 +1358,7 @@ app.post("/api/journeys/:id/alert", async (req, res) => {
             distance_m: distance_m !== undefined ? Number(distance_m) : undefined
         });
         await journey.save();
+        logAudit({ actorId: journey.owner_id || "anonymous", actorRole: "user", action: `journey.alert.${type || "sos"}`, target: String(journey._id), details: message || "Safety alert triggered", req });
         res.json({ success: true, data: journey });
     } catch (error) {
         res.status(400).json({ success: false, message: error.message });
@@ -891,10 +1382,20 @@ app.post("/api/journeys/:id/end", async (req, res) => {
             distance_m: req.body.distance_m !== undefined ? Number(req.body.distance_m) : journey.distance_to_dest_m
         });
         await journey.save();
+        logAudit({ actorId: journey.owner_id || "anonymous", actorRole: "user", action: `journey.alert.${type || "sos"}`, target: String(journey._id), details: message || "Safety alert triggered", req });
         res.json({ success: true, data: journey });
     } catch (error) {
         res.status(400).json({ success: false, message: error.message });
     }
+});
+
+// Global error handler — ensures unexpected or malformed JSON errors never crash the app
+app.use((err, req, res, next) => {
+    if (err instanceof SyntaxError && err.status === 400 && "body" in err) {
+        return res.status(400).json({ success: false, message: "Invalid JSON payload" });
+    }
+    console.error("Unhandled server error:", err.message);
+    return res.status(err.status || 500).json({ success: false, message: err.status && err.status < 500 ? err.message : "Internal server error" });
 });
 
 // Connect database and start backend

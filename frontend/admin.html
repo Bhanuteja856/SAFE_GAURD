@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Administration — SafeGuard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <div class="app admin-app">
+    <header class="top">
+      <div class="brand"><span class="logo">🛡️</span><b>SafeGuard</b></div>
+      <div class="status"><span class="dot"></span><span id="adminStatus">Verifying access</span></div>
+      <div class="actions">
+        <button id="saverBtn" class="icon" aria-pressed="false" title="Battery saver">🔋</button>
+        <button id="themeBtn" class="icon" title="Toggle theme">🌙</button>
+        <div class="profile-menu-wrap">
+          <button id="profileBtn" class="icon" title="Admin menu" aria-label="Admin menu" aria-haspopup="true"
+            aria-expanded="false">👤</button>
+          <div id="profileDropdown" class="profile-dropdown admin-dropdown hidden" role="menu" aria-label="Admin menu">
+            <button type="button" class="menu-item" role="menuitem" data-section="overview">▦ Overview</button>
+            <button type="button" class="menu-item" role="menuitem" data-section="profile">👤 Profile</button>
+            <button type="button" class="menu-item" role="menuitem" data-section="users">♙ Manage users and roles</button>
+            <button type="button" class="menu-item" role="menuitem" data-section="moderators">♟ Manage moderators</button>
+            <button type="button" class="menu-item" role="menuitem" data-section="audit">▤ View audit logs</button>
+            <button type="button" class="menu-item" role="menuitem" data-section="activity">◷ Monitor critical activities</button>
+            <button type="button" class="menu-item" role="menuitem" data-section="settings">⚙ Manage system settings</button>
+            <button type="button" class="menu-item admin-menu-signout" role="menuitem" data-action="signout">↪ Sign out</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="admin-main">
+      <section id="accessPanel" class="pcard admin-access" aria-live="polite">
+        <div class="admin-access-icon" aria-hidden="true">🔐</div>
+        <h2 id="accessTitle">Verifying administrator access</h2>
+        <p id="accessMessage" class="hint">Checking your signed-in account and permissions…</p>
+        <a id="signInLink" href="admin-login.html" class="primary linkbtn hidden">Admin sign in</a>
+      </section>
+
+      <div id="adminWorkspace" class="admin-workspace hidden">
+        <div class="admin-content">
+          <div class="admin-preview-banner" role="note">
+            Live mode: connected to MongoDB Atlas (roles &amp; audit logs persist).
+          </div>
+          <div id="adminNotice" class="admin-notice hidden" role="status"></div>
+
+          <section class="admin-section" data-panel="profile">
+            <div class="admin-page-heading">
+              <div>
+                <p class="admin-kicker">ADMIN ACCOUNT</p>
+                <h2><span class="admin-heading-icon" aria-hidden="true">👤</span> Profile</h2>
+                <p class="hint">Administrator sign-in details.</p>
+              </div>
+              <button id="editAdminProfileBtn" type="button" class="ghost admin-refresh">Edit</button>
+            </div>
+            <article class="pcard admin-profile-card">
+              <div class="admin-profile-avatar" aria-hidden="true">🛡️</div>
+              <div id="adminProfileView" class="admin-profile-details">
+                <div><span class="admin-profile-label">Name</span><strong id="adminProfileName">—</strong></div>
+                <div><span class="admin-profile-label">Contact number</span><strong id="adminProfilePhone">—</strong></div>
+                <div><span class="admin-profile-label">Email</span><strong id="adminProfileMail">—</strong></div>
+              </div>
+              <form id="adminProfileForm" class="admin-profile-details hidden" style="display:none;flex-direction:column;gap:10px">
+                <label class="auth-field">
+                  <span>Name</span>
+                  <input id="adminNameInput" type="text" maxlength="60" required>
+                </label>
+                <label class="auth-field">
+                  <span>Contact number</span>
+                  <input id="adminPhoneInput" type="tel" maxlength="20" required>
+                </label>
+                <label class="auth-field">
+                  <span>Email</span>
+                  <input id="adminMailInput" type="email" maxlength="60" required>
+                </label>
+                <div class="row2">
+                  <button id="saveAdminProfileBtn" type="submit" class="primary">Save</button>
+                  <button id="cancelAdminProfileBtn" type="button" class="ghost">Cancel</button>
+                </div>
+              </form>
+            </article>
+          </section>
+
+          <section class="admin-section active" data-panel="overview">
+            <div class="admin-page-heading">
+              <div>
+                <p class="admin-kicker">CONTROL CENTER</p>
+                <h2><span class="admin-heading-icon" aria-hidden="true">▦</span> Overview</h2>
+                <p class="hint">A quick view of account and safety-system activity.</p>
+              </div>
+              <button type="button" class="ghost admin-refresh" data-refresh>↻ Refresh</button>
+            </div>
+            <div class="admin-stats">
+              <article class="pcard admin-stat">
+                <span class="admin-stat-icon">♙</span>
+                <span class="admin-stat-label">Registered users</span>
+                <strong id="userCount">—</strong>
+              </article>
+              <article class="pcard admin-stat">
+                <span class="admin-stat-icon">♟</span>
+                <span class="admin-stat-label">Moderators</span>
+                <strong id="moderatorCount">—</strong>
+              </article>
+              <article class="pcard admin-stat">
+                <span class="admin-stat-icon">◷</span>
+                <span class="admin-stat-label">Recent critical actions</span>
+                <strong id="activityCount">—</strong>
+              </article>
+            </div>
+            <article class="pcard admin-callout">
+              <div>
+                <h3>Review recent activity</h3>
+                <p class="hint">Use the audit log to review recorded administrative actions.</p>
+              </div>
+              <button type="button" class="primary" data-go="audit">View audit log</button>
+            </article>
+          </section>
+
+          <section class="admin-section" data-panel="users">
+            <div class="admin-page-heading">
+              <div>
+                <p class="admin-kicker">ACCESS CONTROL</p>
+                <h2><span class="admin-heading-icon" aria-hidden="true">♙</span> Users &amp; roles</h2>
+                <p class="hint">Review accounts and assign the appropriate access role.</p>
+              </div>
+              <button type="button" class="ghost admin-refresh" data-refresh>↻ Refresh</button>
+            </div>
+            <div class="pcard admin-table-card">
+              <div class="admin-table-scroll">
+                <table class="admin-table">
+                  <thead><tr><th>User</th><th>Email</th><th>Role</th><th>Action</th></tr></thead>
+                  <tbody id="usersRows"></tbody>
+                </table>
+              </div>
+              <p id="usersEmpty" class="admin-empty hidden">No user records are available.</p>
+            </div>
+          </section>
+
+          <section class="admin-section" data-panel="moderators">
+            <div class="admin-page-heading">
+              <div>
+                <p class="admin-kicker">MODERATION</p>
+                <h2><span class="admin-heading-icon" aria-hidden="true">♟</span> Manage moderators</h2>
+                <p class="hint">Review moderator accounts or change a user's assigned role.</p>
+              </div>
+              <button type="button" class="ghost admin-refresh" data-refresh>↻ Refresh</button>
+            </div>
+            <div class="pcard admin-table-card">
+              <div class="admin-table-scroll">
+                <table class="admin-table">
+                  <thead><tr><th>Moderator</th><th>Email</th><th>Role</th><th>Action</th></tr></thead>
+                  <tbody id="moderatorsRows"></tbody>
+                </table>
+              </div>
+              <p id="moderatorsEmpty" class="admin-empty hidden">No moderator accounts are available.</p>
+            </div>
+          </section>
+
+          <section class="admin-section" data-panel="audit">
+            <div class="admin-page-heading">
+              <div>
+                <p class="admin-kicker">ACCOUNTABILITY</p>
+                <h2><span class="admin-heading-icon" aria-hidden="true">▤</span> Audit log</h2>
+                <p class="hint">Recorded critical actions, their actors, and when they occurred.</p>
+              </div>
+              <button type="button" class="ghost admin-refresh" data-refresh>↻ Refresh</button>
+            </div>
+            <div class="pcard admin-table-card">
+              <div class="admin-table-scroll">
+                <table class="admin-table">
+                  <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th></tr></thead>
+                  <tbody id="auditRows"></tbody>
+                </table>
+              </div>
+              <p id="auditEmpty" class="admin-empty hidden">No audit entries are available.</p>
+            </div>
+          </section>
+
+          <section class="admin-section" data-panel="activity">
+            <div class="admin-page-heading">
+              <div>
+                <p class="admin-kicker">LIVE SAFETY</p>
+                <h2><span class="admin-heading-icon" aria-hidden="true">◷</span> Critical activity</h2>
+                <p class="hint">Review reports and safety events requiring attention.</p>
+              </div>
+              <button type="button" class="ghost admin-refresh" data-refresh>↻ Refresh</button>
+            </div>
+            <div id="activityList" class="admin-activity-list"></div>
+            <p id="activityEmpty" class="pcard admin-empty hidden">No critical activities are available.</p>
+          </section>
+
+          <section class="admin-section" data-panel="settings">
+            <div class="admin-page-heading">
+              <div>
+                <p class="admin-kicker">CONFIGURATION</p>
+                <h2><span class="admin-heading-icon" aria-hidden="true">⚙</span> System settings</h2>
+                <p class="hint">Preview system configuration; persistence will be connected later.</p>
+              </div>
+              <button type="button" class="ghost admin-refresh" data-refresh>↻ Refresh</button>
+            </div>
+            <form id="settingsForm" class="pcard admin-settings-form">
+              <label class="s-row">
+                <span class="s-text"><span class="s-title">Allow new registrations</span>
+                  <span class="s-sub">Allow users to create an account.</span></span>
+                <span class="switch"><input id="allowSignups" type="checkbox" disabled><span></span></span>
+              </label>
+              <label class="s-row">
+                <span class="s-text"><span class="s-title">Maintenance mode</span>
+                  <span class="s-sub">Temporarily restrict access to the service.</span></span>
+                <span class="switch"><input id="maintenanceMode" type="checkbox" disabled><span></span></span>
+              </label>
+              <label class="admin-retention">
+                <span class="s-text"><span class="s-title">Live-location retention</span>
+                  <span class="s-sub">How long completed location data is retained.</span></span>
+                <select id="locationRetentionDays" disabled>
+                  <option value="1">1 day</option>
+                  <option value="7">7 days</option>
+                  <option value="30">30 days</option>
+                  <option value="90">90 days</option>
+                </select>
+              </label>
+              <button id="saveSettings" type="submit" class="primary" disabled>Save system settings</button>
+            </form>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script>
+    (() => {
+      const $ = (selector, root = document) => root.querySelector(selector);
+      const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+      const tokenKey = 'safeguard_admin_auth_token';
+      const apiBase = (window.location.protocol === 'file:' || window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') && window.location.port !== '5000'
+        ? `http://${window.location.hostname || '127.0.0.1'}:5000/api`
+        : `${window.location.origin}/api`;
+      let activeSection = 'overview';
+      let adminProfile = null;
+      const themeKey = 'safeguard_theme';
+      const saverKey = 'safeguard_saver';
+      let users = [];
+      let auditEntries = [];
+      let activities = [];
+      const settings = { allowSignups: true, maintenanceMode: false, locationRetentionDays: 7 };
+
+      function showAccess(title, message, needsSignIn = false) {
+        $('#accessTitle').textContent = title;
+        $('#accessMessage').textContent = message;
+        $('#signInLink').classList.toggle('hidden', !needsSignIn);
+        $('#adminWorkspace').classList.add('hidden');
+        $('#accessPanel').classList.remove('hidden');
+        $('#adminStatus').textContent = 'Access restricted';
+      }
+
+      function showSection(section) {
+        if (!$(`.admin-section[data-panel="${section}"]`)) return;
+        activeSection = section;
+        $$('.admin-section').forEach(panel => panel.classList.toggle('active', panel.dataset.panel === section));
+        $$('#profileDropdown [data-section]').forEach(item => item.classList.toggle('active', item.dataset.section === section));
+        $('#profileDropdown').classList.add('hidden');
+        $('#profileBtn').setAttribute('aria-expanded', 'false');
+        loadSection(section);
+      }
+
+      function closeProfileMenu() {
+        $('#profileDropdown').classList.add('hidden');
+        $('#profileBtn').setAttribute('aria-expanded', 'false');
+      }
+
+      $('#profileBtn').addEventListener('click', event => {
+        event.stopPropagation();
+        const open = $('#profileDropdown').classList.contains('hidden');
+        $('#profileDropdown').classList.toggle('hidden', !open);
+        $('#profileBtn').setAttribute('aria-expanded', String(open));
+      });
+
+      $('#profileDropdown').addEventListener('click', event => {
+        const item = event.target.closest('[data-section], [data-action="signout"]');
+        if (!item) return;
+        if (item.dataset.action === 'signout') {
+          try { localStorage.removeItem(tokenKey); } catch { }
+          window.location.replace('admin-login.html');
+          return;
+        }
+        showSection(item.dataset.section);
+      });
+
+      document.addEventListener('click', event => {
+        if (!event.target.closest('.profile-menu-wrap')) closeProfileMenu();
+      });
+
+      document.addEventListener('keydown', event => {
+        if (event.key === 'Escape') closeProfileMenu();
+      });
+
+      function setTheme(dark) {
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        $('#themeBtn').textContent = dark ? '🌙' : '☀️';
+        try { localStorage.setItem(themeKey, dark ? 'dark' : 'light'); } catch { }
+      }
+
+      function setSaver(enabled) {
+        document.body.classList.toggle('saver', enabled);
+        $('#saverBtn').setAttribute('aria-pressed', String(enabled));
+        try { localStorage.setItem(saverKey, enabled ? '1' : '0'); } catch { }
+      }
+
+      try {
+        setTheme(localStorage.getItem(themeKey) !== 'light');
+        setSaver(localStorage.getItem(saverKey) === '1');
+      } catch {
+        setTheme(true);
+        setSaver(false);
+      }
+
+      $('#themeBtn').addEventListener('click', () => setTheme(document.documentElement.dataset.theme !== 'dark'));
+      $('#saverBtn').addEventListener('click', () => setSaver(!document.body.classList.contains('saver')));
+
+      function notify(message, error = false) {
+        const notice = $('#adminNotice');
+        notice.textContent = message;
+        notice.classList.toggle('error', error);
+        notice.classList.remove('hidden');
+      }
+
+      async function request(path, options = {}) {
+        const token = localStorage.getItem(tokenKey) || '';
+        const response = await fetch(`${apiBase}${path}`, {
+          ...options,
+          headers: {
+            ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            ...(options.headers || {})
+          }
+        });
+        const body = await response.json().catch(() => null);
+        if (!response.ok) {
+          const error = new Error(body && body.message ? body.message : `Request failed (${response.status})`);
+          error.status = response.status;
+          throw error;
+        }
+        return body;
+      }
+
+      function addCell(row, value) {
+        const cell = document.createElement('td');
+        cell.textContent = value == null ? '—' : String(value);
+        row.appendChild(cell);
+        return cell;
+      }
+
+      function normalizedUser(record) {
+        return {
+          id: String(record._id || record.id || ''),
+          name: record.profile_name || record.name || 'Unnamed user',
+          email: record.mail || record.email || '',
+          role: ['user', 'moderator', 'admin'].includes(record.role) ? record.role : 'user'
+        };
+      }
+
+      function renderUsers(rowsId, emptyId, records) {
+        const tbody = $(`#${rowsId}`);
+        tbody.replaceChildren();
+        const users = records.map(normalizedUser);
+        $(`#${emptyId}`).classList.toggle('hidden', users.length > 0);
+        for (const user of users) {
+          const row = document.createElement('tr');
+          addCell(row, user.name);
+          addCell(row, user.email);
+          const roleCell = document.createElement('td');
+          const select = document.createElement('select');
+          select.className = 'admin-role-select';
+          select.setAttribute('aria-label', `Role for ${user.name}`);
+          for (const role of ['user', 'moderator', 'admin']) {
+            const option = document.createElement('option');
+            option.value = role;
+            option.textContent = role[0].toUpperCase() + role.slice(1);
+            option.selected = role === user.role;
+            select.appendChild(option);
+          }
+          roleCell.appendChild(select);
+          row.appendChild(roleCell);
+          const actionCell = document.createElement('td');
+          const save = document.createElement('button');
+          save.type = 'button';
+          save.className = 'ghost admin-save-role';
+          save.textContent = 'Save role';
+          save.addEventListener('click', async () => {
+            save.disabled = true;
+            try {
+              const res = await request(`/admin/users/${encodeURIComponent(user.id)}/role`, {
+                method: 'PATCH',
+                body: JSON.stringify({ role: select.value })
+              });
+              notify(res.message || `Updated role to ${select.value}`);
+              await loadSection(activeSection);
+            } catch (err) {
+              notify(err.message || 'Could not update role', true);
+            } finally {
+              save.disabled = false;
+            }
+          });
+          actionCell.appendChild(save);
+          row.appendChild(actionCell);
+          tbody.appendChild(row);
+        }
+      }
+
+      async function loadSection(section) {
+        $('#adminNotice').classList.add('hidden');
+        try {
+          if (section === 'profile') {
+            $('#adminProfileName').textContent = adminProfile?.profile_name || '—';
+            $('#adminProfilePhone').textContent = adminProfile?.contact_no || '—';
+            $('#adminProfileMail').textContent = adminProfile?.mail || '—';
+          } else if (section === 'overview') {
+            const res = await request('/admin/overview');
+            const d = res.data || {};
+            $('#userCount').textContent = String(d.usersCount ?? 0);
+            $('#moderatorCount').textContent = String(d.moderatorsCount ?? 0);
+            $('#activityCount').textContent = String(d.auditCount ?? 0);
+          } else if (section === 'users' || section === 'moderators') {
+            const res = await request('/admin/users');
+            users = Array.isArray(res.data) ? res.data : [];
+            if (section === 'users') {
+              renderUsers('usersRows', 'usersEmpty', users);
+            } else {
+              renderUsers('moderatorsRows', 'moderatorsEmpty', users.filter(u => u.role === 'moderator'));
+            }
+          } else if (section === 'audit') {
+            const res = await request('/admin/audit');
+            auditEntries = Array.isArray(res.data) ? res.data : [];
+            const tbody = $('#auditRows');
+            tbody.replaceChildren();
+            $('#auditEmpty').classList.toggle('hidden', auditEntries.length > 0);
+            for (const entry of auditEntries) {
+              const row = document.createElement('tr');
+              addCell(row, entry.createdAt ? new Date(entry.createdAt).toLocaleString() : '—');
+              addCell(row, entry.actorEmail || entry.actorRole || entry.actorId || '—');
+              addCell(row, entry.action || '—');
+              addCell(row, entry.target || entry.details || '—');
+              tbody.appendChild(row);
+            }
+          } else if (section === 'activity') {
+            const res = await request('/admin/activity');
+            activities = Array.isArray(res.data) ? res.data : [];
+            const list = $('#activityList');
+            list.replaceChildren();
+            $('#activityEmpty').classList.toggle('hidden', activities.length > 0);
+            for (const entry of activities) {
+              const card = document.createElement('article');
+              card.className = 'pcard admin-activity';
+              const heading = document.createElement('strong');
+              heading.textContent = entry.title;
+              const detail = document.createElement('p');
+              detail.className = 'hint';
+              detail.textContent = entry.detail;
+              const time = document.createElement('time');
+              const when = entry.time ? new Date(entry.time).toLocaleString() : '';
+              time.textContent = `${entry.severity || 'Info'} · ${when}`;
+              card.append(heading, detail, time);
+              list.appendChild(card);
+            }
+          } else if (section === 'settings') {
+            $('#allowSignups').checked = settings.allowSignups;
+            $('#maintenanceMode').checked = settings.maintenanceMode;
+            $('#locationRetentionDays').value = String(settings.locationRetentionDays);
+            $$('#settingsForm input, #settingsForm select, #saveSettings').forEach(control => { control.disabled = false; });
+          }
+        } catch (err) {
+          notify(err.message || 'Could not load admin data', true);
+        }
+      }
+
+      $$('[data-refresh]').forEach(button => button.addEventListener('click', () => loadSection(activeSection)));
+      $$('[data-go]').forEach(button => button.addEventListener('click', () => {
+        showSection(button.dataset.go);
+      }));
+
+      function setAdminProfileEdit(on) {
+        $('#adminProfileView').classList.toggle('hidden', on);
+        $('#adminProfileForm').classList.toggle('hidden', !on);
+        $('#adminProfileForm').style.display = on ? 'flex' : 'none';
+        $('#editAdminProfileBtn').textContent = on ? 'Cancel' : 'Edit';
+        if (on) {
+          $('#adminNameInput').value = adminProfile?.profile_name || '';
+          $('#adminPhoneInput').value = adminProfile?.contact_no || '';
+          $('#adminMailInput').value = adminProfile?.mail || '';
+          $('#adminNameInput').focus();
+        }
+      }
+
+      $('#editAdminProfileBtn').addEventListener('click', () => {
+        const isEditing = !$('#adminProfileForm').classList.contains('hidden');
+        setAdminProfileEdit(!isEditing);
+      });
+      $('#cancelAdminProfileBtn').addEventListener('click', () => setAdminProfileEdit(false));
+      $('#adminProfileForm').addEventListener('submit', async event => {
+        event.preventDefault();
+        const saveBtn = $('#saveAdminProfileBtn');
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Saving…';
+        try {
+          const res = await request('/admin/auth/me', {
+            method: 'PUT',
+            body: JSON.stringify({
+              profile_name: $('#adminNameInput').value.trim(),
+              contact_no: $('#adminPhoneInput').value.trim(),
+              mail: $('#adminMailInput').value.trim()
+            })
+          });
+          adminProfile = res.data || adminProfile;
+          $('#adminProfileName').textContent = adminProfile?.profile_name || '—';
+          $('#adminProfilePhone').textContent = adminProfile?.contact_no || '—';
+          $('#adminProfileMail').textContent = adminProfile?.mail || '—';
+          setAdminProfileEdit(false);
+          notify(res.message || 'Admin profile saved to database');
+        } catch (err) {
+          notify(err.message || 'Could not update admin profile', true);
+        } finally {
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Save';
+        }
+      });
+
+      $('#settingsForm').addEventListener('submit', async event => {
+        event.preventDefault();
+        settings.allowSignups = $('#allowSignups').checked;
+        settings.maintenanceMode = $('#maintenanceMode').checked;
+        settings.locationRetentionDays = Number($('#locationRetentionDays').value);
+        notify('Preview only: these settings have not been saved.');
+      });
+
+      async function initialize() {
+        let token = '';
+        try { token = localStorage.getItem(tokenKey) || ''; } catch { }
+        if (!token) {
+          showAccess('Sign in required', 'Sign in with an administrator account to access this console.', true);
+          return;
+        }
+        try {
+          const result = await request('/admin/auth/me');
+          const profile = result.data || result;
+          if (!profile._id) {
+            showAccess('Administrator access required', 'Could not verify the administrator account.');
+            return;
+          }
+          adminProfile = profile;
+          $('#accessPanel').classList.add('hidden');
+          $('#adminWorkspace').classList.remove('hidden');
+          $('#adminStatus').textContent = 'Admin access';
+          await loadSection(activeSection);
+        } catch (error) {
+          showAccess(error.status === 401 ? 'Sign in required' : 'Could not verify access',
+            error.status === 401 ? 'Your session has expired. Sign in again to continue.' : error.message,
+            error.status === 401);
+        }
+      }
+
+      initialize();
+    })();
+  </script>
+</body>
+
+</html>

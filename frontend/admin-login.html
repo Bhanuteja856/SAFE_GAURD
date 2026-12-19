@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Admin Sign In — SafeGuard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <div class="app profile-app">
+    <header class="top profile-top">
+      <a href="index.html" class="icon back-link" aria-label="Back to SafeGuard" title="Back">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M19 12H5" />
+          <path d="M12 19l-7-7 7-7" />
+        </svg>
+      </a>
+      <h1 class="profile-title">Admin Sign In</h1>
+    </header>
+
+    <main class="profile-main">
+      <section class="pcard auth-card admin-login-card" aria-label="Administrator sign in">
+        <div class="auth-head">
+          <div class="auth-icon" aria-hidden="true">🛡️</div>
+          <h2>Administrator access</h2>
+          <p class="hint">Sign in with your separate SafeGuard administrator account.</p>
+        </div>
+        <div id="adminLoginError" class="auth-error hidden" role="alert"></div>
+        <form id="adminLoginForm" class="auth-form" autocomplete="on">
+          <label class="auth-field">
+            <span>Admin email</span>
+            <input name="mail" type="email" placeholder="admin@example.com" required maxlength="60" autocomplete="username">
+          </label>
+          <label class="auth-field">
+            <span>Password</span>
+            <input name="password" type="password" placeholder="Enter your admin password" required maxlength="256" autocomplete="current-password">
+          </label>
+          <button id="adminLoginSubmit" type="submit" class="primary wide">Sign in as admin</button>
+        </form>
+        <a href="index.html" class="admin-login-user-link">Return to SafeGuard</a>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      const API_BASE = (window.location.protocol === 'file:' || window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') && window.location.port !== '5000'
+        ? `http://${window.location.hostname || '127.0.0.1'}:5000/api`
+        : `${window.location.origin}/api`;
+      const TOKEN_KEY = 'safeguard_admin_auth_token';
+      const form = document.querySelector('#adminLoginForm');
+      const errorBox = document.querySelector('#adminLoginError');
+      const submit = document.querySelector('#adminLoginSubmit');
+
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        errorBox.textContent = '';
+        errorBox.classList.add('hidden');
+        submit.disabled = true;
+        submit.textContent = 'Signing in…';
+        try {
+          const response = await fetch(`${API_BASE}/admin/auth/signin`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              mail: form.elements.mail.value.trim(),
+              password: form.elements.password.value
+            })
+          });
+          const result = await response.json().catch(() => null);
+          if (!response.ok || !result?.token) {
+            if (response.status === 404) {
+              throw new Error('Server needs a restart — stop and run "npm start" in Backend so /api/admin/auth/signin loads.');
+            }
+            throw new Error(result?.message || `Sign in failed (${response.status})`);
+          }
+          localStorage.setItem(TOKEN_KEY, result.token);
+          form.reset();
+          window.location.replace('admin.html');
+        } catch (error) {
+          errorBox.textContent = error.message === 'Failed to fetch'
+            ? 'Could not reach the backend. Start the server and try again.'
+            : error.message;
+          errorBox.classList.remove('hidden');
+        } finally {
+          submit.disabled = false;
+          submit.textContent = 'Sign in as admin';
+        }
+      });
+    })();
+  </script>
+</body>
+
+</html>

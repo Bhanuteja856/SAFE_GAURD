@@ -157,6 +157,7 @@
 
         <!-- Quick Link to Travel Routes + Sign Out -->
         <section class="auth-account-actions">
+          <a id="openModeratorBtn" href="moderator.html" class="primary linkbtn wide hidden">♟ Open Moderator Console</a>
           <a href="travel-routes.html" class="ghost linkbtn wide">🧭 View My Travel Route Tracks</a>
           <button id="signOutBtn" type="button" class="s-delete-btn wide">Sign Out</button>
         </section>
@@ -302,6 +303,7 @@
         name: doc.profile_name || '',
         phone: doc.contact_no || '',
         mail: doc.mail || '',
+        role: doc.role || 'user',
         avatar: doc.profile_image || '',
         sos: Array.isArray(doc.sos_details)
           ? doc.sos_details.slice(0, MAX_SOS).map(s => ({
@@ -311,6 +313,10 @@
             }))
           : []
       };
+      const modBtn = $('#openModeratorBtn');
+      if (modBtn) {
+        modBtn.classList.toggle('hidden', profile.role !== 'moderator' && profile.role !== 'admin');
+      }
       saveData();
       updateView();
     }
@@ -512,7 +518,12 @@
         setToken(json.token);
         applyServerDoc(json.data);
         f.reset();
-        toast('Signed in successfully');
+        if (json.data.role === 'moderator') {
+          toast('Signed in as Moderator');
+          setTimeout(() => { window.location.href = 'moderator.html'; }, 350);
+        } else {
+          toast('Signed in successfully');
+        }
       } catch (err) {
         showAuthError(err.message === 'Failed to fetch'
           ? 'Backend offline — start the server and try again.'

@@ -50,6 +50,11 @@ const profileSchema = new mongoose.Schema(
             select: false,
             default: ""
         },
+        role: {
+            type: String,
+            enum: ["user", "moderator", "admin"],
+            default: "user"
+        },
         sos_details: {
             type: [sosDetailSchema],
             default: [],

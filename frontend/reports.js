@@ -49,8 +49,8 @@ function setReportCoordinates(latitude, longitude) {
     selectedReportMarker.bindTooltip(
       `Latitude: ${latitudeText}<br>Longitude: ${longitudeText}`,
       {
-      permanent: false,
-      direction: "top"
+        permanent: false,
+        direction: "top"
       }
     );
     selectedReportMarker.on("drag", event => {

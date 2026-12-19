@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Moderator Console — SafeGuard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <div class="app admin-app">
+    <header class="top">
+      <div class="brand"><span class="logo">🛡️</span><b>SafeGuard</b></div>
+      <div class="status"><span class="dot"></span><span id="modStatus">Verifying access</span></div>
+      <div class="actions">
+        <a href="validation.html" class="icon" title="Route Validation" aria-label="Route Validation">📊</a>
+        <button id="themeBtn" class="icon" title="Toggle theme">🌙</button>
+        <div class="profile-menu-wrap">
+          <button id="profileBtn" class="icon" title="Moderator menu" aria-label="Moderator menu" aria-haspopup="true"
+            aria-expanded="false">👤</button>
+          <div id="profileDropdown" class="profile-dropdown admin-dropdown hidden" role="menu"
+            aria-label="Moderator menu">
+            <a href="validation.html" class="menu-item" role="menuitem">📊 Route Validation</a>
+            <button type="button" class="menu-item active" role="menuitem" data-section="queue">⚠️ Moderation
+              Queue</button>
+            <a href="reports.html" class="menu-item" role="menuitem">🗺️ Community Reports</a>
+            <a href="index.html" class="menu-item" role="menuitem">🏠 Back to SafeGuard</a>
+            <button type="button" class="menu-item admin-menu-signout" role="menuitem" data-action="signout">↪ Sign
+              out</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="admin-main">
+      <!-- Restricted View (shown when signed out or wrong role) -->
+      <section id="modAccessPanel" class="pcard admin-access" aria-live="polite">
+        <div class="admin-access-icon" aria-hidden="true">🔐</div>
+        <h2 id="modAccessTitle">Verifying moderator access</h2>
+        <p id="modAccessMsg" class="hint">Checking your signed-in account and role permissions…</p>
+        <a id="modSignInLink" href="profile.html" class="primary linkbtn hidden">Sign in with Moderator Account</a>
+      </section>
+
+      <!-- Moderator Workspace -->
+      <div id="modWorkspace" class="admin-workspace hidden">
+        <div class="admin-content">
+          <div class="admin-page-heading">
+            <div>
+              <p class="admin-kicker">MODERATOR PANEL</p>
+              <h2><span class="admin-heading-icon" aria-hidden="true">♟</span> Moderation Queue</h2>
+              <p id="modUserMeta" class="hint">Review, approve, or remove community hazard reports.</p>
+            </div>
+            <button id="modRefreshBtn" type="button" class="ghost admin-refresh">↻ Refresh</button>
+          </div>
+
+          <div class="val-stats" style="margin-bottom:12px">
+            <article class="pcard val-stat">
+              <span class="t-stat-label">Pending Review</span>
+              <strong id="modPendingCount">0</strong>
+            </article>
+            <article class="pcard val-stat">
+              <span class="t-stat-label">Approved Active</span>
+              <strong id="modApprovedCount">0</strong>
+            </article>
+          </div>
+
+          <div id="modNotice" class="admin-notice hidden" role="status"></div>
+
+          <section class="pcard">
+            <div class="between" style="gap:8px;flex-wrap:wrap">
+              <strong>Community Hazard Reports</strong>
+              <a href="validation.html" class="edit-pill" style="text-decoration:none">📊 Route Validation</a>
+            </div>
+            <label class="mod-toggle">
+              <input id="modIncludeApproved" type="checkbox" checked>
+              <span>Include approved reports (for removal within 1 min)</span>
+            </label>
+            <div id="modQueueList" class="moderation-queue"></div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      const $ = (s, r = document) => r.querySelector(s);
+      const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+      const API_BASE = (window.location.protocol === 'file:' || window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') && window.location.port !== '5000'
+        ? `http://${window.location.hostname || '127.0.0.1'}:5000/api`
+        : `${window.location.origin}/api`;
+      const TOKEN_KEY = 'safeguard_auth_token';
+      const THEME_KEY = 'safeguard_theme';
+
+      const getToken = () => { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; } };
+      const authHeaders = (extra = {}) => {
+        const token = getToken();
+        return token ? { ...extra, Authorization: `Bearer ${token}` } : { ...extra };
+      };
+
+      function setTheme(dark) {
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        $('#themeBtn').textContent = dark ? '🌙' : '☀️';
+        try { localStorage.setItem(THEME_KEY, dark ? 'dark' : 'light'); } catch { }
+      }
+      try { setTheme(localStorage.getItem(THEME_KEY) !== 'light'); } catch { setTheme(true); }
+      $('#themeBtn').onclick = () => setTheme(document.documentElement.dataset.theme !== 'dark');
+
+      const profileBtn = $('#profileBtn');
+      const dropdown = $('#profileDropdown');
+      const closeMenu = () => { dropdown.classList.add('hidden'); profileBtn.setAttribute('aria-expanded', 'false'); };
+      profileBtn.onclick = e => {
+        e.stopPropagation();
+        const open = dropdown.classList.contains('hidden');
+        dropdown.classList.toggle('hidden', !open);
+        profileBtn.setAttribute('aria-expanded', String(open));
+      };
+      dropdown.onclick = e => {
+        const item = e.target.closest('[data-action="signout"], [data-section]');
+        if (!item) return;
+        closeMenu();
+        if (item.dataset.action === 'signout') {
+          try {
+            localStorage.removeItem(TOKEN_KEY);
+            localStorage.removeItem('safeguard_profile_v1');
+          } catch { }
+          window.location.replace('profile.html');
+        }
+      };
+      document.addEventListener('click', e => { if (!e.target.closest('.profile-menu-wrap')) closeMenu(); });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
+
+      function showAccess(title, msg, showSignIn = true) {
+        $('#modAccessTitle').textContent = title;
+        $('#modAccessMsg').textContent = msg;
+        $('#modSignInLink').classList.toggle('hidden', !showSignIn);
+        $('#modWorkspace').classList.add('hidden');
+        $('#modAccessPanel').classList.remove('hidden');
+        $('#modStatus').textContent = 'Access restricted';
+      }
+
+      function notify(msg, isError = false) {
+        const el = $('#modNotice');
+        el.textContent = msg;
+        el.classList.toggle('error', isError);
+        el.classList.remove('hidden');
+      }
+
+      async function loadQueue() {
+        const list = $('#modQueueList');
+        const inc = $('#modIncludeApproved').checked ? '?includeApproved=1' : '';
+        list.textContent = 'Loading…';
+        try {
+          const res = await fetch(`${API_BASE}/community-reports/pending${inc}`, {
+            headers: authHeaders()
+          });
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(json.message || `Could not load queue (${res.status})`);
+          const items = Array.isArray(json.data) ? json.data : [];
+          const pendingCount = items.filter(r => r.status === 'pending').length;
+          const approvedCount = items.filter(r => r.status === 'approved').length;
+          $('#modPendingCount').textContent = String(pendingCount);
+          $('#modApprovedCount').textContent = String(approvedCount);
+
+          list.innerHTML = items.map(r => {
+            const isPending = r.status === 'pending';
+            return `
+              <div class="queue-item" data-id="${esc(r._id)}">
+                <div class="between">
+                  <b>${esc(String(r.category || '').replaceAll('_', ' '))}</b>
+                  <span class="val-badge ${isPending ? 'pending' : 'ok'}">${esc(String(r.status || '').toUpperCase())}</span>
+                </div>
+                <span>${esc(r.description || 'No description')}</span>
+                <span class="hint">Confirmations: ${Number(r.confirmCount) || 0} · ID: ${esc(r._id)}</span>
+                ${r.photoUrl ? `<img class="queue-photo" src="${esc(r.photoUrl)}" alt="Reported hazard">` : ''}
+                <div class="row2">
+                  ${isPending ? '<button type="button" data-action="approve" class="primary">Approve</button>' : ''}
+                  <button type="button" data-action="remove" class="s-confirm-del">Remove</button>
+                </div>
+              </div>`;
+          }).join('') || '<p class="hint">No reports waiting in the queue.</p>';
+        } catch (err) {
+          list.textContent = err.message || 'Could not load queue';
+        }
+      }
+
+      $('#modRefreshBtn').onclick = loadQueue;
+      $('#modIncludeApproved').onchange = loadQueue;
+      $('#modQueueList').onclick = async e => {
+        const btn = e.target.closest('button[data-action]');
+        if (!btn) return;
+        const item = btn.closest('.queue-item');
+        btn.disabled = true;
+        try {
+          const res = await fetch(`${API_BASE}/community-reports/${encodeURIComponent(item.dataset.id)}/moderate`, {
+            method: 'POST',
+            headers: authHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({ action: btn.dataset.action })
+          });
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(json.message || 'Moderation failed');
+          notify(btn.dataset.action === 'approve'
+            ? 'Report approved and visible on the map.'
+            : 'Report removed (reporter trust score reduced by 5).');
+          await loadQueue();
+        } catch (err) {
+          notify(err.message || 'Moderation failed', true);
+          btn.disabled = false;
+        }
+      };
+
+      async function init() {
+        const token = getToken();
+        if (!token) {
+          showAccess('Sign in required', 'Sign in with a Moderator account on your Profile page to open the Moderator Console.', true);
+          return;
+        }
+        try {
+          const res = await fetch(`${API_BASE}/auth/me`, { headers: authHeaders() });
+          const json = await res.json().catch(() => null);
+          if (res.status === 401 || !res.ok || !json?.data) {
+            showAccess('Sign in required', 'Your session has expired. Please sign in again.', true);
+            return;
+          }
+          const user = json.data;
+          if (user.role !== 'moderator' && user.role !== 'admin') {
+            showAccess('403 — Moderator role required', `Your account (${user.mail}) currently has the "${user.role}" role. Ask an Admin to upgrade it to Moderator.`, false);
+            return;
+          }
+          $('#modUserMeta').textContent = `Signed in as ${user.profile_name} (${user.role})`;
+          $('#modStatus').textContent = 'Moderator';
+          $('#modAccessPanel').classList.add('hidden');
+          $('#modWorkspace').classList.remove('hidden');
+          await loadQueue();
+        } catch {
+          showAccess('Backend offline', 'Could not reach the server. Start the backend and refresh.', false);
+        }
+      }
+
+      init();
+    })();
+  </script>
+</body>
+
+</html>
