@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Route Validation — SafeGuard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <div class="app">
+    <header class="top profile-top">
+      <a href="index.html" class="icon back-link" aria-label="Back to SafeGuard" title="Back">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M19 12H5" />
+          <path d="M12 19l-7-7 7-7" />
+        </svg>
+      </a>
+      <h1 class="profile-title">Route Validation (R2)</h1>
+    </header>
+
+    <main class="val-main">
+      <section class="val-stats">
+        <div class="pcard val-stat">
+          <span class="t-stat-label">Assessed Routes</span>
+          <strong id="valCount">0 / 20</strong>
+          <span id="valTargetBadge" class="val-badge pending">Need 20 routes</span>
+        </div>
+        <div class="pcard val-stat">
+          <span class="t-stat-label">Pearson Correlation (r)</span>
+          <strong id="valR">—</strong>
+          <span id="valRBadge" class="val-badge pending">Need ≥ 2 routes</span>
+        </div>
+      </section>
+
+      <section class="pcard val-chart-wrap">
+        <div class="between">
+          <strong>Volunteer vs. Model Score</strong>
+          <span class="hint">Dashed = perfect fit</span>
+        </div>
+        <svg id="valChart" class="val-chart-svg" viewBox="0 0 320 220" role="img"
+          aria-label="Scatter chart comparing volunteer safety scores and model safety scores"></svg>
+      </section>
+
+      <form id="valForm" class="pcard val-form">
+        <strong>Add Genuine Volunteer Assessment</strong>
+        <p class="hint">Record real volunteer evaluations against the SafeGuard model score. Never enter fabricated data.</p>
+        <div class="val-row">
+          <label class="auth-field">
+            <span>Route ID</span>
+            <input name="routeId" type="text" placeholder="R-01" required maxlength="24">
+          </label>
+          <label class="auth-field">
+            <span>Assessment Date</span>
+            <input name="assessmentDate" type="date" required>
+          </label>
+        </div>
+        <div class="auth-field val-ac-wrap">
+          <label for="valOriginInput">Origin</label>
+          <div class="val-input-row">
+            <input id="valOriginInput" name="origin" type="text" placeholder="Starting location" required maxlength="120" autocomplete="off">
+            <button id="valPinOriginBtn" type="button" class="val-pin-btn" title="Pin my current location" aria-label="Pin my current location">📍 Me</button>
+          </div>
+          <div id="valOriginSug" class="sug val-sug hidden" role="listbox"></div>
+        </div>
+        <div class="auth-field val-ac-wrap">
+          <label for="valDestInput">Destination</label>
+          <input id="valDestInput" name="destination" type="text" placeholder="Destination location" required maxlength="120" autocomplete="off">
+          <div id="valDestSug" class="sug val-sug hidden" role="listbox"></div>
+        </div>
+        <div class="val-row">
+          <label class="auth-field">
+            <span>Volunteer Score (0–100)</span>
+            <input name="volunteerScore" type="number" min="0" max="100" step="0.1" required placeholder="0–100">
+          </label>
+          <label class="auth-field">
+            <span>Model Score (0–100)</span>
+            <input name="modelScore" type="number" min="0" max="100" step="0.1" required placeholder="0–100">
+          </label>
+        </div>
+        <button type="submit" class="primary wide">Save Assessment</button>
+      </form>
+
+      <section class="val-list" id="valList"></section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    const $ = (s, r = document) => r.querySelector(s);
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const toast = m => {
+      const t = $('#toast');
+      t.textContent = m;
+      t.classList.remove('hidden');
+      clearTimeout(toast.t);
+      toast.t = setTimeout(() => t.classList.add('hidden'), 2400);
+    };
+
+    try {
+      const savedTheme = localStorage.getItem('safeguard_theme');
+      if (savedTheme === 'light' || savedTheme === 'dark') document.documentElement.dataset.theme = savedTheme;
+    } catch { }
+
+    const API_BASE = (window.location.protocol === 'file:' || window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') && window.location.port !== '5000'
+      ? `http://${window.location.hostname || '127.0.0.1'}:5000/api`
+      : `${window.location.origin}/api`;
+
+    $('#valForm').assessmentDate.value = new Date().toISOString().slice(0, 10);
+
+    function drawChart(entries) {
+      const svg = $('#valChart');
+      const padL = 36, padR = 14, padT = 14, padB = 30;
+      const w = 320 - padL - padR;
+      const h = 220 - padT - padB;
+      const sx = v => padL + (v / 100) * w;
+      const sy = v => padT + h - (v / 100) * h;
+
+      let out = '';
+      // Grid lines
+      [0, 25, 50, 75, 100].forEach(t => {
+        const gx = sx(t), gy = sy(t);
+        out += `<line x1="${padL}" y1="${gy}" x2="${padL + w}" y2="${gy}" stroke="currentColor" stroke-opacity="0.12" />`;
+        out += `<line x1="${gx}" y1="${padT}" x2="${gx}" y2="${padT + h}" stroke="currentColor" stroke-opacity="0.12" />`;
+        out += `<text x="${gx}" y="${padT + h + 13}" font-size="9" text-anchor="middle" fill="currentColor" opacity="0.65">${t}</text>`;
+        out += `<text x="${padL - 6}" y="${gy + 3}" font-size="9" text-anchor="end" fill="currentColor" opacity="0.65">${t}</text>`;
+      });
+
+      // Diagonal reference line (y = x)
+      out += `<line x1="${sx(0)}" y1="${sy(0)}" x2="${sx(100)}" y2="${sy(100)}" stroke="#818cf8" stroke-dasharray="4 4" stroke-width="1.4" opacity="0.7" />`;
+
+      // Axis labels
+      out += `<text x="${padL + w / 2}" y="214" font-size="10" text-anchor="middle" fill="currentColor" opacity="0.8">Volunteer Score</text>`;
+      out += `<text x="11" y="${padT + h / 2}" font-size="10" text-anchor="middle" fill="currentColor" opacity="0.8" transform="rotate(-90 11 ${padT + h / 2})">Model Score</text>`;
+
+      // Points
+      entries.forEach(e => {
+        const cx = sx(Number(e.volunteerScore) || 0);
+        const cy = sy(Number(e.modelScore) || 0);
+        out += `<circle cx="${cx}" cy="${cy}" r="5" fill="#16a34a" stroke="#ffffff" stroke-width="1.5"><title>${esc(e.routeId)}: Volunteer ${e.volunteerScore} vs Model ${e.modelScore}</title></circle>`;
+      });
+
+      if (!entries.length) {
+        out += `<text x="${padL + w / 2}" y="${padT + h / 2}" font-size="11" text-anchor="middle" fill="currentColor" opacity="0.55">No assessments recorded yet</text>`;
+      }
+
+      svg.innerHTML = out;
+    }
+
+    function renderValidation(data) {
+      const entries = Array.isArray(data?.entries) ? data.entries : [];
+      const count = Number(data?.count) || 0;
+      const r = data?.pearsonCorrelation;
+
+      $('#valCount').textContent = `${count} / 20`;
+      const tb = $('#valTargetBadge');
+      tb.textContent = count >= 20 ? '20 routes reached' : `${20 - count} more needed`;
+      tb.className = `val-badge ${count >= 20 ? 'ok' : 'pending'}`;
+
+      $('#valR').textContent = r !== null && r !== undefined ? r.toFixed(4) : '—';
+      const rb = $('#valRBadge');
+      if (r === null || r === undefined) {
+        rb.textContent = 'Need ≥ 2 routes';
+        rb.className = 'val-badge pending';
+      } else if (r >= 0.6) {
+        rb.textContent = 'r ≥ 0.6 (Target met)';
+        rb.className = 'val-badge ok';
+      } else {
+        rb.textContent = 'r < 0.6 (Below target)';
+        rb.className = 'val-badge pending';
+      }
+
+      drawChart(entries);
+
+      $('#valList').innerHTML = entries.length
+        ? entries.map(e => {
+            const dt = e.assessmentDate ? new Date(e.assessmentDate).toLocaleDateString() : '';
+            return `
+              <div class="pcard val-item">
+                <div>
+                  <strong>${esc(e.routeId)}</strong> · ${esc(e.origin)} → ${esc(e.destination)}
+                  <div class="hint">Volunteer: <b>${e.volunteerScore}</b> · Model: <b>${e.modelScore}</b>${dt ? ` · ${esc(dt)}` : ''}</div>
+                </div>
+                <button type="button" class="icon" data-del="${esc(e._id)}" title="Delete assessment">🗑️</button>
+              </div>`;
+          }).join('')
+        : '<p class="hint" style="text-align:center">No volunteer assessments saved yet.</p>';
+
+      $('#valList').querySelectorAll('[data-del]').forEach(btn => {
+        btn.onclick = async () => {
+          try {
+            const res = await fetch(`${API_BASE}/validation/${btn.dataset.del}`, { method: 'DELETE' });
+            if (res.ok) {
+              toast('Assessment deleted');
+              loadValidation();
+            }
+          } catch { toast('Could not delete assessment'); }
+        };
+      });
+    }
+
+    async function loadValidation() {
+      try {
+        const res = await fetch(`${API_BASE}/validation`);
+        if (!res.ok) throw new Error();
+        renderValidation(await res.json());
+      } catch {
+        drawChart([]);
+        $('#valList').innerHTML = '<p class="hint" style="text-align:center">Backend offline — start server to load validation data.</p>';
+      }
+    }
+
+    $('#valForm').onsubmit = async e => {
+      e.preventDefault();
+      const f = e.target;
+      try {
+        const res = await fetch(`${API_BASE}/validation`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            routeId: f.routeId.value.trim(),
+            origin: f.origin.value.trim(),
+            destination: f.destination.value.trim(),
+            volunteerScore: Number(f.volunteerScore.value),
+            modelScore: Number(f.modelScore.value),
+            assessmentDate: f.assessmentDate.value
+          })
+        });
+        const contentType = res.headers.get('content-type') || '';
+        const json = contentType.includes('application/json')
+          ? await res.json()
+          : { message: 'Server needs a restart — stop and run "npm start" in Backend so /api/validation loads.' };
+        if (!res.ok) throw new Error(json.message || 'Could not save assessment');
+        f.reset();
+        f.assessmentDate.value = new Date().toISOString().slice(0, 10);
+        toast('Assessment saved');
+        loadValidation();
+      } catch (err) {
+        toast(err.message || 'Could not save assessment');
+      }
+    };
+
+    $('#valPinOriginBtn').onclick = () => {
+      if (!navigator.geolocation) return toast('Geolocation unavailable on this device');
+      const btn = $('#valPinOriginBtn');
+      const inp = $('#valOriginInput');
+      btn.disabled = true;
+      btn.textContent = '…';
+      navigator.geolocation.getCurrentPosition(
+        async p => {
+          const lat = p.coords.latitude;
+          const lng = p.coords.longitude;
+          const fallback = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+          inp.value = fallback;
+          try {
+            const c = new AbortController();
+            const t = setTimeout(() => c.abort(), 3500);
+            const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`, {
+              signal: c.signal,
+              headers: { Accept: 'application/json' }
+            });
+            clearTimeout(t);
+            if (res.ok) {
+              const j = await res.json();
+              if (j.display_name) inp.value = j.display_name.slice(0, 120);
+            }
+          } catch { }
+          btn.disabled = false;
+          btn.textContent = '📍 Me';
+          toast('Current location pinned');
+        },
+        () => {
+          btn.disabled = false;
+          btn.textContent = '📍 Me';
+          toast('Location permission denied');
+        },
+        { enableHighAccuracy: true, timeout: 6000, maximumAge: 60000 }
+      );
+    };
+
+    /* ---------- Nominatim autocomplete (matches index.html) ---------- */
+    async function geocodePlaces(q) {
+      const c = new AbortController();
+      const t = setTimeout(() => c.abort(), 7000);
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(q)}`, {
+          signal: c.signal,
+          headers: { Accept: 'application/json' }
+        });
+        if (!res.ok) return [];
+        return await res.json();
+      } finally {
+        clearTimeout(t);
+      }
+    }
+
+    function attachAutocomplete(inputEl, listEl) {
+      let timer = 0;
+      const hide = () => {
+        listEl.classList.add('hidden');
+        listEl.innerHTML = '';
+      };
+
+      inputEl.addEventListener('input', () => {
+        clearTimeout(timer);
+        const q = inputEl.value.trim();
+        if (q.length < 3) return hide();
+        timer = setTimeout(async () => {
+          try {
+            const items = await geocodePlaces(q);
+            if (inputEl.value.trim() !== q || !items.length) return hide();
+            listEl.innerHTML = items.map((it, idx) =>
+              `<button type="button" data-i="${idx}" title="${esc(it.display_name)}">📍 ${esc(it.display_name)}</button>`
+            ).join('');
+            listEl.classList.remove('hidden');
+            listEl.querySelectorAll('button').forEach(btn => {
+              btn.onmousedown = e => {
+                e.preventDefault();
+                const it = items[+btn.dataset.i];
+                if (it?.display_name) inputEl.value = it.display_name.slice(0, 120);
+                hide();
+              };
+            });
+          } catch {
+            hide();
+          }
+        }, 350);
+      });
+
+      inputEl.addEventListener('keydown', e => {
+        if (e.key === 'Escape') hide();
+      });
+      inputEl.addEventListener('blur', () => {
+        setTimeout(hide, 150);
+      });
+    }
+
+    attachAutocomplete($('#valOriginInput'), $('#valOriginSug'));
+    attachAutocomplete($('#valDestInput'), $('#valDestSug'));
+
+    document.addEventListener('click', e => {
+      if (!e.target.closest('.val-ac-wrap')) {
+        $('#valOriginSug').classList.add('hidden');
+        $('#valDestSug').classList.add('hidden');
+      }
+    });
+
+    loadValidation();
+  </script>
+</body>
+
+</html>

@@ -45,9 +45,9 @@ const km = (a, b) => {
   const x = Math.sin(dl / 2) ** 2 + Math.cos(a[0] * d) * Math.cos(b[0] * d) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x));
 };
 const ago = m => m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago';
-const scoreClass = s => s >= 85 ? 'g' : s >= 70 ? 'y' : 'o';
-const scoreColor = s => s >= 85 ? '#16a34a' : s >= 70 ? '#eab308' : '#f97316';
-const scoreLabel = s => s >= 85 ? 'Safe' : s >= 70 ? 'Fair' : 'Caution';
+const scoreClass = s => s >= 70 ? 'g' : s >= 40 ? 'y' : 'r';
+const scoreColor = s => s >= 70 ? '#16a34a' : s >= 40 ? '#eab308' : '#ef4444';
+const scoreLabel = s => s >= 70 ? 'Safe' : s >= 40 ? 'Moderate' : 'Risk';
 const emoji = (e, size = 28) => L.divIcon({ className: '', html: `<div class="emj">${e}</div>`, iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
 const tiles = () => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 19,
@@ -437,6 +437,49 @@ function formatStep(s) {
   return `${mod ? 'Keep ' + mod : 'Continue'}${road}${dist}`;
 }
 
+let r2OsmMeta = null;
+let segmentLayer = L.layerGroup().addTo(routeMap);
+
+function openScoreInfoModal() {
+  const m = $('#scoreInfoModal');
+  if (m) m.classList.remove('hidden');
+}
+function closeScoreInfoModal() {
+  const m = $('#scoreInfoModal');
+  if (m) m.classList.add('hidden');
+}
+$('#closeScoreInfo')?.addEventListener('click', closeScoreInfoModal);
+$('#doneScoreInfo')?.addEventListener('click', closeScoreInfoModal);
+$('#scoreInfoModal')?.addEventListener('click', e => {
+  if (e.target.id === 'scoreInfoModal') closeScoreInfoModal();
+});
+
+async function loadReportsFromDB() {
+  try {
+    const res = await fetch(`${API_BASE}/reports`);
+    if (!res.ok) return;
+    const list = await res.json();
+    if (!Array.isArray(list)) return;
+    const dbReports = list
+      .filter(r => Number.isFinite(Number(r.latitude)) && Number.isFinite(Number(r.longitude)))
+      .map(r => ({
+        id: r._id,
+        pos: [Number(r.latitude), Number(r.longitude)],
+        cat: r.category || 'Hazard',
+        sev: Number(r.severity) || 2,
+        ago: r.createdAt ? Math.max(0, Math.round((Date.now() - new Date(r.createdAt).getTime()) / 60000)) : 0,
+        votes: Number(r.confirmations) || 1,
+        route: null,
+        fromDb: true
+      }));
+    if (dbReports.length) {
+      state.reports = dbReports;
+      if (typeof renderReports === 'function') renderReports();
+    }
+  } catch { }
+}
+loadReportsFromDB();
+
 async function fetchRoutes(fromPos, toPos) {
   const data = await fetchJson(`https://router.project-osrm.org/route/v1/foot/${fromPos[1]},${fromPos[0]};${toPos[1]},${toPos[0]}?alternatives=true&steps=true&geometries=geojson&overview=full`, 9000);
   if (!data.routes?.length) throw new Error('No routes found');
@@ -446,36 +489,128 @@ async function fetchRoutes(fromPos, toPos) {
     const { score, reportCount } = scoreRoute(pts);
     return {
       id: 'r' + i, name: 'Route ' + (i + 1), icon: '🧭',
-      min: Math.max(1, Math.round(r.duration / 60)), dist: +(r.distance / 1000).toFixed(1),
+      min: Math.max(1, Math.round(r.duration / 60)),
+      dist: +(r.distance / 1000).toFixed(1),
+      durationSec: Math.round(r.duration),
+      distanceM: Math.round(r.distance),
       score, reportCount, pts,
+      segments: [],
+      confidence: null,
+      period: (new Date().getHours() >= 18 || new Date().getHours() < 6) ? 'night' : 'day',
+      variableAverages: null,
       steps: legSteps.length ? legSteps.map(formatStep) : ['Follow highlighted route to destination'],
       stepPts: legSteps.length ? legSteps.map(s => [s.maneuver.location[1], s.maneuver.location[0]]) : [pts[0]]
     };
   });
+
+  // Score up to 3 alternative routes via R2 backend (real Overpass OSM + approved DB reports)
+  try {
+    const res = await fetch(`${API_BASE}/routes/score`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        departureTime: new Date().toISOString(),
+        routes: parsed.map(r => ({
+          id: r.id,
+          pts: r.pts,
+          durationSec: r.durationSec,
+          distanceM: r.distanceM
+        }))
+      })
+    });
+    if (res.ok) {
+      const json = await res.json();
+      r2OsmMeta = json.osm || null;
+      const byId = new Map((json.routes || []).map(x => [x.id, x]));
+      parsed.forEach(r => {
+        const scored = byId.get(r.id);
+        if (!scored) return;
+        r.score = scored.safetyScore;
+        r.name = scored.label || r.name;
+        r.icon = scored.icon || r.icon;
+        r.confidence = scored.confidence;
+        r.period = scored.period;
+        r.variableAverages = scored.variableAverages;
+        r.reportCount = scored.reportCount;
+        r.segments = Array.isArray(scored.segments) ? scored.segments : [];
+      });
+      return parsed;
+    }
+  } catch { }
+
+  // Graceful fallback classification if backend scoring endpoint is offline
   const byTime = [...parsed].sort((a, b) => a.min - b.min)[0];
   byTime.name = parsed.length === 1 ? 'Safest' : 'Fastest'; byTime.icon = parsed.length === 1 ? '🛡️' : '⚡';
   const rest = parsed.filter(r => r !== byTime);
   if (rest.length) {
     const safest = [...rest].sort((a, b) => b.score - a.score)[0];
     safest.name = 'Safest'; safest.icon = '🛡️';
-    rest.filter(r => r !== safest).forEach(r => { r.name = 'Alternative'; r.icon = '💡'; });
+    rest.filter(r => r !== safest).forEach(r => { r.name = 'Balanced'; r.icon = '⚖️'; });
   }
   return parsed;
 }
 
+function buildSegmentPopup(seg, idx) {
+  const b = seg.breakdown || {};
+  const polTxt = b.police?.nearestDistM !== null && b.police?.nearestDistM !== undefined
+    ? `${b.police.nearestDistM} m`
+    : 'none in range';
+  const litTxt = b.lighting?.status ? ` (${b.lighting.status})` : '';
+  const openTxt = b.pois ? ` (${b.pois.openCount} open / ${b.pois.nearbyTotal})` : '';
+  const hazTxt = b.hazards ? ` (${b.hazards.activeCount} active)` : '';
+  const div = document.createElement('div');
+  div.className = 'popup seg-popup';
+  div.innerHTML = `
+    <b>Segment ${idx + 1} · ${seg.score} (${seg.period === 'night' ? '🌙 Night' : '☀️ Day'})</b>
+    <div class="seg-rows">
+      <div>💡 Lighting (L): <b>${seg.variables.L}</b>${esc(litTxt)}</div>
+      <div>🏪 Open POIs (P): <b>${seg.variables.P}</b>${esc(openTxt)}</div>
+      <div>🚓 Police (Pol): <b>${seg.variables.Pol}</b> (${esc(polTxt)})</div>
+      <div>⚠️ Hazards (H): <b>${seg.variables.H}</b>${esc(hazTxt)}</div>
+      <div>📊 Confidence: <b>${seg.confidence}%</b> · ${Math.round(seg.lengthM)} m</div>
+    </div>`;
+  return div;
+}
+
 function drawRoutes() {
-  Object.values(layers).forEach(l => routeMap.removeLayer(l)); layers = {}; hazardLayer.clearLayers();
+  Object.values(layers).forEach(l => routeMap.removeLayer(l)); layers = {};
+  segmentLayer.clearLayers();
+  hazardLayer.clearLayers();
   if (!routes.length) return;
   routes.forEach(r => {
     const sel = selRoute === r.id;
-    layers[r.id] = L.polyline(r.pts, { color: scoreColor(r.score), weight: sel ? 8 : 5, opacity: selRoute && !sel ? .35 : .95, dashArray: r.score < 70 ? '10 8' : null })
-      .addTo(routeMap).on('click', () => pick(r.id));
+    layers[r.id] = L.polyline(r.pts, {
+      color: scoreColor(r.score),
+      weight: sel ? 4 : 5,
+      opacity: selRoute && !sel ? .28 : (sel && r.segments?.length ? .15 : .9),
+      dashArray: r.score < 40 ? '10 8' : null
+    }).addTo(routeMap).on('click', () => pick(r.id));
+
+    // Draw individual color-coded segments for the selected route (or all if none selected)
+    if (r.segments?.length && (sel || !selRoute)) {
+      r.segments.forEach((seg, idx) => {
+        const line = L.polyline([seg.start, seg.end], {
+          color: scoreColor(seg.score),
+          weight: sel ? 8 : 5,
+          opacity: sel ? .96 : .75
+        }).addTo(segmentLayer);
+        line.bindPopup(() => buildSegmentPopup(seg, idx));
+      });
+    }
   });
-  state.reports.filter(h => !selRoute || h.route === selRoute).forEach(h => {
+  state.reports.filter(h => !selRoute || !h.route || h.route === selRoute).forEach(h => {
     L.marker(h.pos, { icon: emoji('⚠️', 24) }).addTo(hazardLayer).bindPopup(() => {
       const d = document.createElement('div'); d.className = 'popup';
       d.innerHTML = `<b>${esc(h.cat)} reported</b>${ago(h.ago)} · <span class="v">${h.votes}</span> verified<br><button>👍 Verify</button>`;
-      $('button', d).onclick = e => { h.votes++; $('.v', d).textContent = h.votes; e.target.disabled = true; e.target.textContent = 'Thanks!'; };
+      $('button', d).onclick = e => {
+        h.votes++;
+        $('.v', d).textContent = h.votes;
+        e.target.disabled = true;
+        e.target.textContent = 'Thanks!';
+        if (h.fromDb && h.id) {
+          fetch(`${API_BASE}/reports/${h.id}/confirm`, { method: 'POST' }).catch(() => { });
+        }
+      };
       return d;
     });
   });
@@ -483,8 +618,14 @@ function drawRoutes() {
 function renderDeck() {
   $('#routeDeck').innerHTML = routes.map(r => `
     <div class="rcard ${selRoute === r.id ? 'sel' : ''}" data-id="${r.id}">
-      <h4><span>${r.icon} ${r.name}</span><span class="badge ${scoreClass(r.score)}">${r.score}% ${scoreLabel(r.score)}</span></h4>
-      <div class="meta">${r.min} min · ${r.dist} km · ${r.reportCount ?? state.reports.filter(h => h.route === r.id).length} reports</div>
+      <h4>
+        <span>${r.icon} ${r.name}</span>
+        <span class="score-wrap">
+          <span class="badge ${scoreClass(r.score)}">${r.score} · ${scoreLabel(r.score)}</span>
+          <button type="button" class="score-info-btn" data-info="1" title="How this score works" aria-label="How this score works">ⓘ</button>
+        </span>
+      </h4>
+      <div class="meta">${r.min} min · ${r.dist} km · ${r.reportCount ?? 0} reports${r.confidence !== null ? ` · ${r.confidence}% conf` : ''}${r.period ? ` · ${r.period === 'night' ? '🌙' : '☀️'}` : ''}</div>
       ${selRoute === r.id
       ? `<div class="row2"><button type="button" class="go start" data-start="${r.id}">▶ Start</button><button type="button" class="go" data-preview="${r.id}">Preview</button></div>`
       : `<button type="button" class="go">Select route</button>`}
@@ -492,6 +633,10 @@ function renderDeck() {
   $$('.rcard').forEach(c => c.onclick = () => {
     const id = c.dataset.id;
     if (selRoute !== id) pick(id);
+  });
+  $$('[data-info]').forEach(btn => btn.onclick = e => {
+    e.stopPropagation();
+    openScoreInfoModal();
   });
   $$('[data-start]').forEach(btn => btn.onclick = e => {
     e.stopPropagation();
@@ -1327,10 +1472,38 @@ function closeReport() { $('#reportModal').classList.add('hidden'); $('#crosshai
 $('#closeReport').onclick = closeReport;
 $$('#cats button').forEach(b => b.onclick = () => { $$('#cats button').forEach(x => x.classList.toggle('on', x === b)); repCat = b.dataset.c; });
 safetyMap.on('click', e => { if (!$('#reportModal').classList.contains('hidden')) safetyMap.panTo(e.latlng); });
-$('#submitReport').onclick = () => {
+$('#submitReport').onclick = async () => {
   const c = safetyMap.getCenter();
-  state.reports.push({ id: Date.now(), pos: [c.lat, c.lng], cat: repCat, sev: 2, ago: 0, votes: 1, route: null });
-  renderReports(); drawRoutes(); closeReport(); toast('Report submitted — thank you!');
+  const note = $('#reportNote').value.trim();
+  const sev = repCat === 'Crime' || repCat === 'Harassment' ? 3 : repCat === 'Lighting' ? 2 : 1;
+  const localRep = { id: Date.now(), pos: [c.lat, c.lng], cat: repCat, sev, ago: 0, votes: 1, route: null };
+  state.reports.push(localRep);
+  renderReports(); drawRoutes(); closeReport();
+  try {
+    const res = await fetch(`${API_BASE}/reports`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        category: repCat,
+        description: note,
+        severity: sev,
+        status: 'approved',
+        confirmations: 1,
+        latitude: c.lat,
+        longitude: c.lng
+      })
+    });
+    if (res.ok) {
+      const json = await res.json();
+      if (json.data?._id) {
+        localRep.id = json.data._id;
+        localRep.fromDb = true;
+      }
+      toast('Report saved — future routes will score it!');
+      return;
+    }
+  } catch { }
+  toast('Report added locally (backend offline)');
 };
 
 /* ---------- FEATURE 3: SOS ---------- */

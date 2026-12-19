@@ -28,6 +28,7 @@
             <a href="profile.html" class="menu-item" role="menuitem" data-menu="profile">👤 Profile</a>
             <a href="travel-routes.html" class="menu-item" role="menuitem" data-menu="travel-routes">🧭 Travel
               routes</a>
+            <a href="validation.html" class="menu-item" role="menuitem" data-menu="validation">📊 Route Validation</a>
             <a href="settings.html" class="menu-item" role="menuitem" data-menu="settings">⚙️ Settings</a>
           </div>
         </div>
@@ -207,6 +208,46 @@
         <a id="arrivedTrackLink" href="track.html" class="ghost linkbtn">View Tracker</a>
         <button id="closeArrivedBtn" type="button" class="primary">Done</button>
       </div>
+    </div>
+  </div>
+
+  <!-- R2: How This Score Works Popup -->
+  <div id="scoreInfoModal" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="scoreInfoTitle">
+    <div class="sheet-body score-info-body">
+      <div class="between">
+        <h3 id="scoreInfoTitle">How this score works</h3>
+        <button id="closeScoreInfo" type="button" class="icon" aria-label="Close">✕</button>
+      </div>
+      <p class="hint">Each road segment is scored individually using real OpenStreetMap data, community reports, and estimated arrival time.</p>
+
+      <div class="si-grid">
+        <div class="si-item"><strong>💡 Street Lighting (L)</strong><span>Reads OSM <code>lit=yes</code> (100), <code>lit=no</code> (0), or missing (50, reduces confidence).</span></div>
+        <div class="si-item"><strong>🏪 Open Shops &amp; POIs (P)</strong><span>Counts shops, restaurants, pharmacies &amp; public places open at your estimated arrival time via <code>opening_hours</code>.</span></div>
+        <div class="si-item"><strong>🚓 Police Proximity (Pol)</strong><span>Uses distance from OSM <code>amenity=police</code> stations (closer = higher score).</span></div>
+        <div class="si-item"><strong>⚠️ Community Hazards (H)</strong><span>Uses approved reports weighted by severity, confirmations, distance &amp; time decay (ignores rejected/removed).</span></div>
+      </div>
+
+      <div class="si-formulas">
+        <div class="si-formula">
+          <strong>🌙 Night (6 PM – 6 AM)</strong>
+          <code>clamp((0.40 × L) + (0.25 × P) + (0.20 × Pol) − (0.15 × H), 0, 100)</code>
+          <span class="hint">Max theoretical score: <b>85</b></span>
+        </div>
+        <div class="si-formula">
+          <strong>☀️ Day (6 AM – 6 PM)</strong>
+          <code>clamp((0.15 × L) + (0.40 × P) + (0.25 × Pol) − (0.20 × H), 0, 100)</code>
+          <span class="hint">Max theoretical score: <b>80</b></span>
+        </div>
+      </div>
+
+      <div class="si-legend">
+        <span><i style="background:#16a34a"></i>Green (70–100)</span>
+        <span><i style="background:#eab308"></i>Yellow (40–69)</span>
+        <span><i style="background:#ef4444"></i>Red (0–39)</span>
+      </div>
+
+      <p class="si-disclaimer">Safety scores are estimates based on available geographical data and community reports. They do not guarantee personal safety. Missing geographical information may reduce score confidence.</p>
+      <button id="doneScoreInfo" type="button" class="primary wide">Got it</button>
     </div>
   </div>
 

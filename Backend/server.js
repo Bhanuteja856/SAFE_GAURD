@@ -8,6 +8,8 @@ const crypto = require("crypto");
 const Profile = require("./profile");
 const TravelRoute = require("./travelroutes");
 const Journey = require("./journey");
+const { ValidationEntry, calculatePearson } = require("./validation");
+const { scoreAlternativeRoutes } = require("./services/routeScoringService");
 require("dotenv").config({ path: path.join(__dirname, ".env") });
 
 /* ---------- AUTH HELPERS (built-in crypto, zero extra deps) ---------- */
@@ -145,6 +147,18 @@ const reportSchema = new mongoose.Schema({
         default: 1
     },
 
+    status: {
+        type: String,
+        enum: ["approved", "pending", "rejected", "removed"],
+        default: "approved"
+    },
+
+    confirmations: {
+        type: Number,
+        min: 0,
+        default: 1
+    },
+
     latitude: Number,
     longitude: Number,
 
@@ -186,10 +200,13 @@ app.post("/api/reports", async (req, res) => {
     }
 });
 
-// Get all safety reports
+// Get safety reports (defaults to approved/active community reports)
 app.get("/api/reports", async (req, res) => {
     try {
-        const reports = await Report.find().sort({
+        const filter = req.query.all === "1"
+            ? {}
+            : { status: { $nin: ["rejected", "removed"] } };
+        const reports = await Report.find(filter).sort({
             createdAt: -1
         });
 
@@ -199,6 +216,44 @@ app.get("/api/reports", async (req, res) => {
         res.status(500).json({
             message: error.message
         });
+    }
+});
+
+// Confirm / upvote a community report
+app.post("/api/reports/:id/confirm", async (req, res) => {
+    try {
+        const updated = await Report.findByIdAndUpdate(
+            req.params.id,
+            { $inc: { confirmations: 1 } },
+            { returnDocument: "after" }
+        );
+        if (!updated) {
+            return res.status(404).json({ success: false, message: "Report not found" });
+        }
+        res.json({ success: true, data: updated });
+    } catch (error) {
+        res.status(400).json({ success: false, message: error.message });
+    }
+});
+
+// Moderate report status (approved, pending, rejected, removed)
+app.patch("/api/reports/:id/status", async (req, res) => {
+    try {
+        const status = String(req.body.status || "").trim().toLowerCase();
+        if (!["approved", "pending", "rejected", "removed"].includes(status)) {
+            return res.status(400).json({ success: false, message: "Invalid report status" });
+        }
+        const updated = await Report.findByIdAndUpdate(
+            req.params.id,
+            { status },
+            { returnDocument: "after", runValidators: true }
+        );
+        if (!updated) {
+            return res.status(404).json({ success: false, message: "Report not found" });
+        }
+        res.json({ success: true, data: updated });
+    } catch (error) {
+        res.status(400).json({ success: false, message: error.message });
     }
 });
 
@@ -223,6 +278,116 @@ app.delete("/api/reports/:id", async (req, res) => {
         res.status(400).json({
             message: error.message
         });
+    }
+});
+
+/* ---------- R2: DATA-DRIVEN ROUTE SAFETY SCORING ---------- */
+app.post("/api/routes/score", async (req, res) => {
+    try {
+        const { routes, departureTime } = req.body || {};
+        if (!Array.isArray(routes) || !routes.length) {
+            return res.status(400).json({ success: false, message: "At least one route is required" });
+        }
+
+        // Load only approved/active community reports (ignore rejected/removed)
+        const reports = await Report.find({
+            status: { $nin: ["rejected", "removed"] }
+        }).lean();
+
+        const scored = await scoreAlternativeRoutes({
+            routes: routes.slice(0, 3),
+            departureTime: departureTime || new Date().toISOString(),
+            reports
+        });
+
+        res.json({
+            success: true,
+            formulas: {
+                night: {
+                    hours: "18:00-06:00",
+                    expression: "clamp((0.40 * L) + (0.25 * P) + (0.20 * Pol) - (0.15 * H), 0, 100)",
+                    maxTheoretical: 85
+                },
+                day: {
+                    hours: "06:00-18:00",
+                    expression: "clamp((0.15 * L) + (0.40 * P) + (0.25 * Pol) - (0.20 * H), 0, 100)",
+                    maxTheoretical: 80
+                }
+            },
+            disclaimer: "Safety scores are estimates based on available geographical data and community reports. They do not guarantee personal safety. Missing geographical information may reduce score confidence.",
+            ...scored
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+/* ---------- R2: VALIDATION (20 ROUTES + PEARSON CORRELATION) ---------- */
+app.get("/api/validation", async (req, res) => {
+    try {
+        const entries = await ValidationEntry.find().sort({ assessmentDate: -1, createdAt: -1 }).lean();
+        const r = calculatePearson(
+            entries.map((e) => e.volunteerScore),
+            entries.map((e) => e.modelScore)
+        );
+        const count = entries.length;
+        res.json({
+            success: true,
+            count,
+            targetCount: 20,
+            targetReached: count >= 20,
+            pearsonCorrelation: r,
+            meetsThreshold: r !== null ? r >= 0.6 : false,
+            entries
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+app.post("/api/validation", async (req, res) => {
+    try {
+        const routeId = String(req.body.routeId || "").trim();
+        const origin = String(req.body.origin || "").trim();
+        const destination = String(req.body.destination || "").trim();
+        const volunteerScore = Number(req.body.volunteerScore);
+        const modelScore = Number(req.body.modelScore);
+        const assessmentDate = req.body.assessmentDate ? new Date(req.body.assessmentDate) : new Date();
+
+        if (!routeId || !origin || !destination) {
+            return res.status(400).json({ success: false, message: "Route ID, origin, and destination are required" });
+        }
+        if (!Number.isFinite(volunteerScore) || volunteerScore < 0 || volunteerScore > 100) {
+            return res.status(400).json({ success: false, message: "Volunteer score must be between 0 and 100" });
+        }
+        if (!Number.isFinite(modelScore) || modelScore < 0 || modelScore > 100) {
+            return res.status(400).json({ success: false, message: "Model score must be between 0 and 100" });
+        }
+
+        const saved = await new ValidationEntry({
+            routeId,
+            origin,
+            destination,
+            volunteerScore,
+            modelScore,
+            assessmentDate: Number.isNaN(assessmentDate.getTime()) ? new Date() : assessmentDate
+        }).save();
+
+        res.status(201).json({ success: true, data: saved });
+    } catch (error) {
+        res.status(400).json({ success: false, message: error.message });
+    }
+});
+
+app.delete("/api/validation/:id", async (req, res) => {
+    try {
+        const deleted = await ValidationEntry.findByIdAndDelete(req.params.id);
+        if (!deleted) {
+            return res.status(404).json({ success: false, message: "Validation entry not found" });
+        }
+        res.json({ success: true, message: "Validation entry deleted" });
+    } catch (error) {
+        res.status(400).json({ success: false, message: error.message });
     }
 });
 
