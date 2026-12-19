@@ -28,7 +28,8 @@
         <div class="auth-head">
           <div class="auth-icon" aria-hidden="true">🛡️</div>
           <h2 id="authTitle">Welcome to SafeGuard</h2>
-          <p id="authSub" class="hint">Sign in or create an account to view your profile details and travel route tracks.</p>
+          <p id="authSub" class="hint">Sign in or create an account to view your profile details and travel route
+            tracks.</p>
         </div>
 
         <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
@@ -46,7 +47,8 @@
           </label>
           <label class="auth-field">
             <span>Password</span>
-            <input name="password" type="password" placeholder="Enter your password" required autocomplete="current-password">
+            <input name="password" type="password" placeholder="Enter your password" required
+              autocomplete="current-password">
           </label>
           <button id="signInSubmit" type="submit" class="primary wide">Sign In</button>
         </form>
@@ -55,11 +57,13 @@
         <form id="signUpForm" class="auth-form hidden" autocomplete="on">
           <label class="auth-field">
             <span>Full Name</span>
-            <input name="profile_name" type="text" placeholder="Your full name" required maxlength="40" autocomplete="name">
+            <input name="profile_name" type="text" placeholder="Your full name" required maxlength="40"
+              autocomplete="name">
           </label>
           <label class="auth-field">
             <span>Contact No</span>
-            <input name="contact_no" type="tel" placeholder="+91 98765 43210" required maxlength="20" autocomplete="tel">
+            <input name="contact_no" type="tel" placeholder="+91 98765 43210" required maxlength="20"
+              autocomplete="tel">
           </label>
           <label class="auth-field">
             <span>Email</span>
@@ -67,7 +71,8 @@
           </label>
           <label class="auth-field">
             <span>Password</span>
-            <input name="password" type="password" placeholder="Minimum 6 characters" required minlength="6" autocomplete="new-password">
+            <input name="password" type="password" placeholder="Minimum 6 characters" required minlength="6"
+              autocomplete="new-password">
           </label>
           <button id="signUpSubmit" type="submit" class="primary wide">Create Account</button>
         </form>
@@ -131,7 +136,8 @@
         </section>
 
         <!-- Trust Score -->
-        <section class="pcard pcard-info" style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+        <section class="pcard pcard-info"
+          style="display:flex;align-items:center;justify-content:space-between;gap:12px">
           <div>
             <div class="p-label"><span>🛡️ Trust Score</span></div>
             <div class="hint" style="font-size:12px">Starts at 100 · −5 for each false/removed report</div>
@@ -166,7 +172,8 @@
 
         <!-- Quick Link to Travel Routes + Sign Out -->
         <section class="auth-account-actions">
-          <a id="openModeratorBtn" href="moderator.html" class="primary linkbtn wide hidden">♟ Open Moderator Console</a>
+          <a id="openModeratorBtn" href="moderator.html" class="primary linkbtn wide hidden">♟ Open Moderator
+            Console</a>
           <a href="travel-routes.html" class="ghost linkbtn wide">🧭 View My Travel Route Tracks</a>
           <button id="signOutBtn" type="button" class="s-delete-btn wide">Sign Out</button>
         </section>
@@ -317,10 +324,10 @@
         avatar: doc.profile_image || '',
         sos: Array.isArray(doc.sos_details)
           ? doc.sos_details.slice(0, MAX_SOS).map(s => ({
-              name: s.name,
-              rel: s.relation || 'Contact',
-              phone: s.contact_no
-            }))
+            name: s.name,
+            rel: s.relation || 'Contact',
+            phone: s.contact_no
+          }))
           : []
       };
       const modBtn = $('#openModeratorBtn');

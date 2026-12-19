@@ -625,28 +625,100 @@ async function loadReportsFromDB() {
 }
 loadReportsFromDB();
 
+function parseOsrmRoute(r, id) {
+  const pts = r.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+  const legSteps = (r.legs || []).flatMap(l => l.steps || []);
+  const { score, reportCount } = scoreRoute(pts);
+  return {
+    id, name: 'Route', icon: '🧭',
+    min: Math.max(1, Math.round(r.duration / 60)),
+    dist: +(r.distance / 1000).toFixed(1),
+    durationSec: Math.round(r.duration),
+    distanceM: Math.round(r.distance),
+    score, reportCount, pts,
+    segments: [],
+    confidence: null,
+    period: (new Date().getHours() >= 18 || new Date().getHours() < 6) ? 'night' : 'day',
+    variableAverages: null,
+    steps: legSteps.length ? legSteps.map(formatStep) : ['Follow highlighted route to destination'],
+    stepPts: legSteps.length ? legSteps.map(s => [s.maneuver.location[1], s.maneuver.location[0]]) : [pts[0]]
+  };
+}
+
+function isNearDuplicateRoute(a, b) {
+  if (!a?.pts?.length || !b?.pts?.length) return true;
+  const distRatio = Math.abs(a.distanceM - b.distanceM) / Math.max(1, Math.min(a.distanceM, b.distanceM));
+  const midA = a.pts[Math.floor(a.pts.length / 2)];
+  const midB = b.pts[Math.floor(b.pts.length / 2)];
+  const midGapM = km(midA, midB) * 1000;
+  const qA = a.pts[Math.floor(a.pts.length / 4)];
+  const qB = b.pts[Math.floor(b.pts.length / 4)];
+  const qGapM = km(qA, qB) * 1000;
+  const minGapM = Math.max(50, Math.min(a.distanceM, b.distanceM) * 0.04);
+  return distRatio < 0.04 && midGapM < minGapM && qGapM < minGapM;
+}
+
+function buildDetourWaypoints(fromPos, toPos) {
+  const latRef = (fromPos[0] + toPos[0]) / 2;
+  const cosLat = Math.max(0.2, Math.cos(latRef * Math.PI / 180));
+  const dx = (toPos[1] - fromPos[1]) * cosLat;
+  const dy = toPos[0] - fromPos[0];
+  const straightKm = Math.max(0.3, km(fromPos, toPos));
+  const norm = Math.hypot(dx, dy);
+  if (!norm) return [];
+  // Unit perpendicular vector in scaled lat/lng space
+  const px = -dy / norm;
+  const py = dx / norm;
+  // Gentle offset (~18% of route length, clamped 0.15 km – 2.0 km)
+  const offsetKm = Math.min(2.0, Math.max(0.15, straightKm * 0.18));
+  const degLat = offsetKm / 110.54;
+  const degLng = offsetKm / (111.32 * cosLat);
+  const midLat = (fromPos[0] + toPos[0]) / 2;
+  const midLng = (fromPos[1] + toPos[1]) / 2;
+  return [
+    [midLat + py * degLat, midLng + px * degLng],
+    [midLat - py * degLat, midLng - px * degLng]
+  ];
+}
+
 async function fetchRoutes(fromPos, toPos) {
-  const data = await fetchJson(`https://router.project-osrm.org/route/v1/foot/${fromPos[1]},${fromPos[0]};${toPos[1]},${toPos[0]}?alternatives=true&steps=true&geometries=geojson&overview=full`, 9000);
+  const baseUrl = `https://router.project-osrm.org/route/v1/foot/${fromPos[1]},${fromPos[0]};${toPos[1]},${toPos[0]}?alternatives=3&steps=true&geometries=geojson&overview=full`;
+  const data = await fetchJson(baseUrl, 9000);
   if (!data.routes?.length) throw new Error('No routes found');
-  const parsed = data.routes.slice(0, 3).map((r, i) => {
-    const pts = r.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
-    const legSteps = (r.legs || []).flatMap(l => l.steps || []);
-    const { score, reportCount } = scoreRoute(pts);
-    return {
-      id: 'r' + i, name: 'Route ' + (i + 1), icon: '🧭',
-      min: Math.max(1, Math.round(r.duration / 60)),
-      dist: +(r.distance / 1000).toFixed(1),
-      durationSec: Math.round(r.duration),
-      distanceM: Math.round(r.distance),
-      score, reportCount, pts,
-      segments: [],
-      confidence: null,
-      period: (new Date().getHours() >= 18 || new Date().getHours() < 6) ? 'night' : 'day',
-      variableAverages: null,
-      steps: legSteps.length ? legSteps.map(formatStep) : ['Follow highlighted route to destination'],
-      stepPts: legSteps.length ? legSteps.map(s => [s.maneuver.location[1], s.maneuver.location[0]]) : [pts[0]]
-    };
-  });
+
+  const collected = [];
+  const addUnique = (routeObj, maxDistM = Infinity) => {
+    if (!routeObj || routeObj.distanceM > maxDistM) return;
+    if (collected.some(existing => isNearDuplicateRoute(existing, routeObj))) return;
+    collected.push({ ...routeObj, id: 'r' + collected.length });
+  };
+
+  data.routes.forEach((r, i) => addUnique(parseOsrmRoute(r, 'r' + i)));
+  const primaryDistM = collected[0]?.distanceM || 1;
+
+  // OSRM often returns only 1 route; fetch gentle left/right waypoint detours to surface up to 3 real roads
+  if (collected.length < 3 && primaryDistM <= 50000) {
+    const waypoints = buildDetourWaypoints(fromPos, toPos);
+    const detourResults = await Promise.allSettled(
+      waypoints.map(wp =>
+        fetchJson(
+          `https://router.project-osrm.org/route/v1/foot/${fromPos[1]},${fromPos[0]};${wp[1]},${wp[0]};${toPos[1]},${toPos[0]}?steps=true&geometries=geojson&overview=full`,
+          7000
+        )
+      )
+    );
+    detourResults.forEach(res => {
+      if (res.status === 'fulfilled' && res.value?.routes?.[0] && collected.length < 3) {
+        addUnique(parseOsrmRoute(res.value.routes[0], 'r' + collected.length), primaryDistM * 2.2);
+      }
+    });
+  }
+
+  const parsed = collected.slice(0, 3).map((r, i) => ({
+    ...r,
+    id: 'r' + i,
+    name: 'Route ' + (i + 1)
+  }));
 
   // Score up to 3 alternative routes via R2 backend (real Overpass OSM + approved DB reports)
   try {
@@ -882,6 +954,14 @@ $('#swapBtn').onclick = () => {
   setEndpointMarker('from', endpoints.from);
   setEndpointMarker('to', endpoints.to);
 };
+$('#clearToBtn')?.addEventListener('click', () => {
+  const t = $('#to');
+  t.value = '';
+  endpoints.to = null;
+  setEndpointMarker('to', null);
+  hideSug();
+  t.focus();
+});
 $('#locBtn').onclick = () => {
   if (!navigator.geolocation) return toast('Geolocation unavailable');
   navigator.geolocation.getCurrentPosition(p => {
