@@ -2318,3 +2318,27 @@ textarea {
     top: calc(100% + 4px);
     z-index: 950
 }
+
+.haz-popup .haz-note {
+    margin-top: 3px;
+    font-size: 12px;
+    color: var(--mute)
+}
+
+.haz-actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 7px
+}
+
+.haz-actions button {
+    padding: 5px 9px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 600
+}
+
+.haz-actions .haz-remove {
+    background: #e11d48 !important;
+    color: #fff !important
+}

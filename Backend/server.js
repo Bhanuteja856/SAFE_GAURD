@@ -159,6 +159,12 @@ const reportSchema = new mongoose.Schema({
         default: 1
     },
 
+    owner_id: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Profile",
+        index: true
+    },
+
     latitude: Number,
     longitude: Number,
 
@@ -180,10 +186,14 @@ app.get("/", (req, res) => {
     res.sendFile(path.join(__dirname, "..", "frontend", "index.html"));
 });
 
-// Save safety report
+// Save safety report (records owner_id when signed in)
 app.post("/api/reports", async (req, res) => {
     try {
-        const report = new Report(req.body);
+        const uid = getBearerUserId(req);
+        const body = { ...req.body };
+        delete body.owner_id;
+        if (uid) body.owner_id = uid;
+        const report = new Report(body);
         const savedReport = await report.save();
 
         res.status(201).json({
@@ -257,25 +267,35 @@ app.patch("/api/reports/:id/status", async (req, res) => {
     }
 });
 
-// Delete a report by ID
-app.delete("/api/reports/:id", async (req, res) => {
+// Delete a report by ID (owner only)
+app.delete("/api/reports/:id", requireAuth, async (req, res) => {
     try {
-        const deleted = await Report.findByIdAndDelete(
-            req.params.id
-        );
+        const report = await Report.findById(req.params.id);
 
-        if (!deleted) {
+        if (!report) {
             return res.status(404).json({
+                success: false,
                 message: "Report not found"
             });
         }
 
+        if (report.owner_id && String(report.owner_id) !== String(req.userId)) {
+            return res.status(403).json({
+                success: false,
+                message: "You can only remove hazards reported by your account"
+            });
+        }
+
+        await Report.findByIdAndDelete(req.params.id);
+
         res.json({
+            success: true,
             message: "Report deleted successfully"
         });
 
     } catch (error) {
         res.status(400).json({
+            success: false,
             message: error.message
         });
     }

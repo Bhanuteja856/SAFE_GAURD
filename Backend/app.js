@@ -454,6 +454,81 @@ $('#scoreInfoModal')?.addEventListener('click', e => {
   if (e.target.id === 'scoreInfoModal') closeScoreInfoModal();
 });
 
+function getCurrentUserId() {
+  if (!getAuthToken()) return '';
+  try {
+    const raw = localStorage.getItem(PROFILE_KEY);
+    const p = raw ? JSON.parse(raw) : null;
+    return p?._id ? String(p._id) : '';
+  } catch { return ''; }
+}
+
+function canRemoveReport(h) {
+  const uid = getCurrentUserId();
+  if (h.ownerId && uid && String(h.ownerId) === uid) return true;
+  if (!h.ownerId && uid) return true; // allow removing legacy reports saved before owner_id tracking
+  if (!h.fromDb && h.localOwned) return true;
+  return false;
+}
+
+function buildHazardPopup(h) {
+  const d = document.createElement('div');
+  d.className = 'popup haz-popup';
+  const noteHtml = h.note ? `<div class="haz-note">${esc(h.note)}</div>` : '';
+  const removable = canRemoveReport(h);
+  d.innerHTML = `
+    <b>${esc(h.cat)} reported</b>
+    <div>${ago(h.ago)} · <span class="v">${h.votes}</span> verified</div>
+    ${noteHtml}
+    <div class="haz-actions">
+      <button type="button" class="haz-verify">👍 Verify</button>
+      ${removable ? '<button type="button" class="haz-remove">🗑️ Remove</button>' : ''}
+    </div>`;
+
+  const verifyBtn = $('.haz-verify', d);
+  verifyBtn.onclick = () => {
+    h.votes++;
+    $('.v', d).textContent = h.votes;
+    verifyBtn.disabled = true;
+    verifyBtn.textContent = 'Thanks!';
+    if (h.fromDb && h.id) {
+      fetch(`${API_BASE}/reports/${h.id}/confirm`, { method: 'POST' }).catch(() => { });
+    }
+  };
+
+  const removeBtn = $('.haz-remove', d);
+  if (removeBtn) {
+    removeBtn.onclick = async () => {
+      removeBtn.disabled = true;
+      removeBtn.textContent = 'Removing…';
+      if (h.fromDb && h.id) {
+        try {
+          const res = await fetch(`${API_BASE}/reports/${h.id}`, {
+            method: 'DELETE',
+            headers: authHeaders()
+          });
+          if (!res.ok) {
+            const json = await res.json().catch(() => ({}));
+            throw new Error(json.message || 'Could not remove hazard');
+          }
+        } catch (err) {
+          removeBtn.disabled = false;
+          removeBtn.textContent = '🗑️ Remove';
+          toast(err.message || 'Could not remove hazard');
+          return;
+        }
+      }
+      state.reports = state.reports.filter(r => r !== h && r.id !== h.id);
+      safetyMap.closePopup();
+      routeMap.closePopup();
+      renderReports();
+      drawRoutes();
+      toast('Hazard removed from map');
+    };
+  }
+  return d;
+}
+
 async function loadReportsFromDB() {
   try {
     const res = await fetch(`${API_BASE}/reports`);
@@ -464,8 +539,10 @@ async function loadReportsFromDB() {
       .filter(r => Number.isFinite(Number(r.latitude)) && Number.isFinite(Number(r.longitude)))
       .map(r => ({
         id: r._id,
+        ownerId: r.owner_id ? String(r.owner_id) : null,
         pos: [Number(r.latitude), Number(r.longitude)],
         cat: r.category || 'Hazard',
+        note: r.description || '',
         sev: Number(r.severity) || 2,
         ago: r.createdAt ? Math.max(0, Math.round((Date.now() - new Date(r.createdAt).getTime()) / 60000)) : 0,
         votes: Number(r.confirmations) || 1,
@@ -599,20 +676,7 @@ function drawRoutes() {
     }
   });
   state.reports.filter(h => !selRoute || !h.route || h.route === selRoute).forEach(h => {
-    L.marker(h.pos, { icon: emoji('⚠️', 24) }).addTo(hazardLayer).bindPopup(() => {
-      const d = document.createElement('div'); d.className = 'popup';
-      d.innerHTML = `<b>${esc(h.cat)} reported</b>${ago(h.ago)} · <span class="v">${h.votes}</span> verified<br><button>👍 Verify</button>`;
-      $('button', d).onclick = e => {
-        h.votes++;
-        $('.v', d).textContent = h.votes;
-        e.target.disabled = true;
-        e.target.textContent = 'Thanks!';
-        if (h.fromDb && h.id) {
-          fetch(`${API_BASE}/reports/${h.id}/confirm`, { method: 'POST' }).catch(() => { });
-        }
-      };
-      return d;
-    });
+    L.marker(h.pos, { icon: emoji('⚠️', 24) }).addTo(hazardLayer).bindPopup(() => buildHazardPopup(h));
   });
 }
 function renderDeck() {
@@ -1445,7 +1509,12 @@ function renderPlaces() {
 }
 function renderReports() {
   reportLayer.clearLayers();
-  state.reports.forEach(h => L.marker(h.pos, { icon: emoji('⚠️', 22) }).addTo(reportLayer).bindTooltip(`${esc(h.cat)} · ${ago(h.ago)}`));
+  state.reports.forEach(h =>
+    L.marker(h.pos, { icon: emoji('⚠️', 22) })
+      .addTo(reportLayer)
+      .bindTooltip(`${esc(h.cat)} · ${ago(h.ago)}`)
+      .bindPopup(() => buildHazardPopup(h))
+  );
 }
 function openDrawer(p) {
   const d = km(state.user.pos, p.pos).toFixed(1), tel = p.phone.replace(/[^\d+]/g, '');
@@ -1476,13 +1545,25 @@ $('#submitReport').onclick = async () => {
   const c = safetyMap.getCenter();
   const note = $('#reportNote').value.trim();
   const sev = repCat === 'Crime' || repCat === 'Harassment' ? 3 : repCat === 'Lighting' ? 2 : 1;
-  const localRep = { id: Date.now(), pos: [c.lat, c.lng], cat: repCat, sev, ago: 0, votes: 1, route: null };
+  const uid = getCurrentUserId();
+  const localRep = {
+    id: Date.now(),
+    ownerId: uid || null,
+    localOwned: true,
+    pos: [c.lat, c.lng],
+    cat: repCat,
+    note,
+    sev,
+    ago: 0,
+    votes: 1,
+    route: null
+  };
   state.reports.push(localRep);
   renderReports(); drawRoutes(); closeReport();
   try {
     const res = await fetch(`${API_BASE}/reports`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         category: repCat,
         description: note,
@@ -1498,8 +1579,9 @@ $('#submitReport').onclick = async () => {
       if (json.data?._id) {
         localRep.id = json.data._id;
         localRep.fromDb = true;
+        if (json.data.owner_id) localRep.ownerId = String(json.data.owner_id);
       }
-      toast('Report saved — future routes will score it!');
+      toast('Report saved — tap it anytime to remove');
       return;
     }
   } catch { }

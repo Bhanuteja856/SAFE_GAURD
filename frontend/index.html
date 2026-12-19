@@ -218,13 +218,18 @@
         <h3 id="scoreInfoTitle">How this score works</h3>
         <button id="closeScoreInfo" type="button" class="icon" aria-label="Close">✕</button>
       </div>
-      <p class="hint">Each road segment is scored individually using real OpenStreetMap data, community reports, and estimated arrival time.</p>
+      <p class="hint">Each road segment is scored individually using real OpenStreetMap data, community reports, and
+        estimated arrival time.</p>
 
       <div class="si-grid">
-        <div class="si-item"><strong>💡 Street Lighting (L)</strong><span>Reads OSM <code>lit=yes</code> (100), <code>lit=no</code> (0), or missing (50, reduces confidence).</span></div>
-        <div class="si-item"><strong>🏪 Open Shops &amp; POIs (P)</strong><span>Counts shops, restaurants, pharmacies &amp; public places open at your estimated arrival time via <code>opening_hours</code>.</span></div>
-        <div class="si-item"><strong>🚓 Police Proximity (Pol)</strong><span>Uses distance from OSM <code>amenity=police</code> stations (closer = higher score).</span></div>
-        <div class="si-item"><strong>⚠️ Community Hazards (H)</strong><span>Uses approved reports weighted by severity, confirmations, distance &amp; time decay (ignores rejected/removed).</span></div>
+        <div class="si-item"><strong>💡 Street Lighting (L)</strong><span>Reads OSM <code>lit=yes</code> (100),
+            <code>lit=no</code> (0), or missing (50, reduces confidence).</span></div>
+        <div class="si-item"><strong>🏪 Open Shops &amp; POIs (P)</strong><span>Counts shops, restaurants, pharmacies
+            &amp; public places open at your estimated arrival time via <code>opening_hours</code>.</span></div>
+        <div class="si-item"><strong>🚓 Police Proximity (Pol)</strong><span>Uses distance from OSM
+            <code>amenity=police</code> stations (closer = higher score).</span></div>
+        <div class="si-item"><strong>⚠️ Community Hazards (H)</strong><span>Uses approved reports weighted by severity,
+            confirmations, distance &amp; time decay (ignores rejected/removed).</span></div>
       </div>
 
       <div class="si-formulas">
@@ -246,7 +251,8 @@
         <span><i style="background:#ef4444"></i>Red (0–39)</span>
       </div>
 
-      <p class="si-disclaimer">Safety scores are estimates based on available geographical data and community reports. They do not guarantee personal safety. Missing geographical information may reduce score confidence.</p>
+      <p class="si-disclaimer">Safety scores are estimates based on available geographical data and community reports.
+        They do not guarantee personal safety. Missing geographical information may reduce score confidence.</p>
       <button id="doneScoreInfo" type="button" class="primary wide">Got it</button>
     </div>
   </div>
