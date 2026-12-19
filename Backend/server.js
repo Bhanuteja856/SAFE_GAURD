@@ -102,6 +102,19 @@ async function connectDB() {
         console.log("MongoDB Atlas Connected Successfully!");
         console.log("Database Name:", mongoose.connection.name);
 
+        // Drop legacy unique index on `gmail` (renamed to `mail`) so multiple users can sign up
+        try {
+            const idx = await Profile.collection.indexes();
+            if (idx.some((i) => i.name === "gmail_1")) {
+                await Profile.collection.dropIndex("gmail_1");
+                console.log("Dropped stale index: gmail_1");
+            }
+        } catch (err) {
+            if (err.codeName !== "IndexNotFound" && err.code !== 27) {
+                console.warn("Could not check/drop legacy gmail_1 index:", err.message);
+            }
+        }
+
         // Start server only after successful connection
         app.listen(process.env.PORT || 5000, () => {
             console.log("SafeGuard Backend running on port 5000");
@@ -250,8 +263,12 @@ app.post("/api/auth/signup", async (req, res) => {
             data: sanitizeProfile(saved)
         });
     } catch (error) {
-        const status = error.code === 11000 ? 409 : 400;
-        const message = error.code === 11000 ? "An account with this email already exists" : error.message;
+        const isDup = error.code === 11000;
+        const dupField = error.keyPattern ? Object.keys(error.keyPattern)[0] : "";
+        const status = isDup ? 409 : 400;
+        const message = isDup
+            ? (dupField === "mail" ? "An account with this email already exists" : `Duplicate value for ${dupField || "field"}`)
+            : error.message;
         res.status(status).json({ success: false, message });
     }
 });
